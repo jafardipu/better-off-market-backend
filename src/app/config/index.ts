@@ -23,9 +23,12 @@ export default {
   database_url: process.env.DATABASE_URL,
   server_url: process.env.SERVER_URL,
   client_Url: process.env.CLIENT_URL,
-  // Base URL of the admin dashboard, used in admin emails. Falls back to
-  // CLIENT_URL, which is what older admin emails link to.
-  admin_dashboard_url: process.env.ADMIN_DASHBOARD_URL || process.env.CLIENT_URL,
+  // Base URL of the admin dashboard for links in admin emails, without a
+  // trailing slash. No fallback: admin links must never point to the user
+  // website (CLIENT_URL). server.ts warns at startup when it is missing.
+  admin_dashboard_url: (process.env.ADMIN_DASHBOARD_URL ?? '')
+    .trim()
+    .replace(/\/+$/, ''),
   bcrypt_salt_rounds: process.env.BCRYPT_SALT_ROUNDS,
   jwt_access_secret: process.env.JWT_ACCESS_SECRET,
   jwt_refresh_secret: process.env.JWT_REFRESH_SECRET,
@@ -33,6 +36,11 @@ export default {
   jwt_refresh_expires_in: process.env.JWT_REFRESH_EXPIRES_IN,
   nodemailer_host_email: process.env.NODEMAILER_HOST_EMAIL,
   nodemailer_host_pass: process.env.NODEMAILER_HOST_PASS,
+  // Parent domain for the refreshToken cookie (e.g. ".betteroffmarket.com")
+  // so admin.<domain> and api.<domain> share it. Unset = host-only cookie.
+  cookie_domain: process.env.COOKIE_DOMAIN || '',
+  // Sender name shown in recipients' inboxes.
+  email_from_name: process.env.EMAIL_FROM_NAME || 'BetterOffMarket',
   socket_port: process.env.SOCKET_PORT,
   stripe_secret: process.env.STRIPE_API_SECRET,
   stripe_key: process.env.STRIPE_API_KEY,

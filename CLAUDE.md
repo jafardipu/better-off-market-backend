@@ -15,7 +15,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 | Build | `npm run build` | `tsc` → `dist/`. Still emits despite the type error, but exits non-zero |
 | Run build | `npm run start:prod` | `node dist/server.js`. `npm start` is only `tsc --watch` and does **not** start the server |
 | Seed | `npm run seed` | Runs `defaultTask()` and exits |
-| Buyer activity backfill | `npm run backfill:buyer-activity` | One-off, safe to re-run (`$min` upserts). After a build: `node dist/scripts/backfillBuyerActivity.js` |
+| Buyer activity backfill | `npm run backfill:buyer-activity` | Safe to re-run (`$min` upserts only; never clears or moves a date later). `-- --dry-run` prints the per-field counts without writing. After a build: `node dist/scripts/backfillBuyerActivity.js` |
 | Scaffold module | `npm run generate` | Interactive: asks for the parent path (`src/app/modules`) and the module name. The generated service imports `../../builder/QueryBuilder`; change it to `../../class/builder/QueryBuilder` |
 | Lint | `ESLINT_USE_FLAT_CONFIG=false npx eslint --ext .ts src` | `npm run lint:check` is broken: ESLint 8.57 prefers `eslint.config.mjs`, which imports packages that are not installed (`globals`, `typescript-eslint`). Forcing the legacy `.eslintrc` works; about 35 errors already exist |
 
@@ -25,7 +25,8 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 
 ## Runtime requirements
 
-- **`.env` at the repo root.** All env access goes through `src/app/config/index.ts`. The optional `ADMIN_DASHBOARD_URL` is the base URL for admin-dashboard links in emails; it falls back to `CLIENT_URL`.
+- **`.env` at the repo root** (keys listed in `.env.example`). All env access goes through `src/app/config/index.ts`.
+  - `ADMIN_DASHBOARD_URL` is the base URL for links in emails to admins (`/property-contracts?contractId=…`, `/listings/:id`). Config trims its trailing slash and has **no fallback**; `server.ts` warns at startup when it's missing. Admin emails must never link with `CLIENT_URL` (the user website); buyer and seller emails do.
 - **`src/app/firebase/firebase.json`** (gitignored). `src/app/utils/firebase.ts` initializes firebase-admin when imported, so the server crashes at boot if this file is missing.
 - **MongoDB with transaction support** (a replica set or Atlas). `acceptOffer` and FAQ reorder use sessions.
 - **Start from the repo root.** The PDF templates (`offer_agreement.pdf`, `ohio_property_agreement.pdf`, `kentuncky_property_agreement.pdf`) are loaded via `process.cwd()`.
@@ -48,6 +49,12 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 - **Mechanism:** `auth(...roles)` reads `Authorization: Bearer <jwt>` and sets `req.user` (`{ userId, role, ... }`). `optionalAuth()` sets `req.user` only for a valid token and never rejects (used by `PATCH /properties/increase-views/:id`).
 - **Roles** (`USER_ROLE`): `user`, `admin`, `sub_admin`, `super_admin`.
 - **No hierarchy:** `auth(USER_ROLE.admin)` rejects `super_admin`, so list every role you allow. `auth()` with no arguments rejects everyone.
+- **Refresh-token cookie:** `POST /auth/login` sets the httpOnly `refreshToken` cookie, and `POST /auth/refresh-token` reads only that cookie.
+  - `POST /auth/logout` (no auth) clears it.
+  - Set and clear share `refreshTokenCookieOptions()` in `auth.utils.ts`: `httpOnly`, `path: '/'`, and `secure` + `sameSite: 'none'` in production.
+  - `COOKIE_DOMAIN` (e.g. `.betteroffmarket.com`) sets `domain`, so sibling subdomains (admin dashboard, website) receive the cookie; unset means a host-only cookie.
+  - Login adds `maxAge` (1 year). Never pass `maxAge` to `clearCookie`: Express 4 would re-set the cookie.
+  - **Known issues:** an expired or invalid refresh token returns 500 (JWT errors aren't mapped to 401), and the login response includes the user's password hash (`data.user.user.password`).
 
 ### Multipart uploads
 Middleware order matters:
@@ -69,9 +76,18 @@ Further details:
 - **`PATCH /properties/:id` permissions** (`updateProperty`): role `user` may edit only their own listing (403 otherwise) and follows the seller status rules (no Under Contract here; Sold only from Under Contract). Admin roles (`admin`/`super_admin`/`sub_admin`) may edit any listing, e.g. with a plain JSON `{ status }`, but only Active → Under Contract, Under Contract → Active, Under Contract → Sold (same status or anything else is 400). An admin's Under Contract does **not** create a `PropertyContract` record. A status change is a conditional update on the old status (409 if it changed meanwhile). Status changes have no notifications; only a price change notifies subscribers.
 - **Known gap:** the seller rules don't block Pending/Rejected → Active, so a seller can bypass approval through this endpoint.
 - **Offers:** status goes `pending` ↔ `countered`; the latest terms live in `currentTerms`. `accepted`, `rejected` and `withdrawn` are terminal (`CLOSED_OFFER_STATUSES`).
+- **Withdraw** (`PATCH /offers/:id/withdraw`): allowed on any open offer (`pending` or `countered`), but only by the party who made the latest terms (`lastActionBy`). So a seller withdraws their own counter and a buyer their offer or counter. It sets the offer and its last `history` entry to `withdrawn` (closing the negotiation; the buyer may make a new offer). It is a conditional update on `status` + `lastActionBy`, so 409 if the other party acted meanwhile. The other party gets a notification plus an "An offer was withdrawn" email.
 - **Accept (current flow):** `acceptOffer` only marks the offer accepted, then notifies the buyer ("Congratulations! You've Reached an Agreement!") and, when the buyer clicked Accept, the seller (link `?contractDetails=1` opens the contract-details pop-up). It does not touch the property status.
+  - **Accept email:** on every accept, both buyer and seller also get a "Congratulations! You've Reached an Agreement on <street>, <city>" email.
+    - It is built by `buildOfferAcceptedEmail` in `offer.utils.ts` from the template `public/view/offer_accepted.html`.
+    - It contains a deal summary, every accepted `currentTerms` field (notes excluded), next steps, and a disclaimer that it is not a purchase agreement.
+    - The seller's button carries `?contractDetails=1` only when the buyer accepted.
+  - **Who can accept:** only the buyer or seller (403 otherwise), and only terms the other party made (`lastActionBy` must differ, else 400). These are the same rules as reject.
 - **Contract details** (`propertyContract` module): one record per submission. From an accepted offer (`offerId`) it links `offer` + `buyer`, sets `offer.isContractDetailsSubmitted`, and is allowed even if the property is already Under Contract. The seller must answer `buyerContactSource` and certify.
-- **Buyer activity** (`buyerActivity` module): one doc per buyer + property with the FIRST time of view, save, RSVP, message-to-seller, offer and counter. Written only via `recordBuyerActivity` (`$min` upsert, never throws, fire-and-forget). Never store `null` in those date fields: `null` sorts below dates, so `$min` could never set them. Admin contracts are flagged `needsReview` when the answer is `independent`/`unsure` but activity exists (input for a possible 2% Buyer Platform Fee).
+- **Buyer activity** (`buyerActivity` module): one doc per buyer + property with the FIRST time of view, save, RSVP, message-to-seller, offer and counter. Written only via `recordBuyerActivity` (`$min` upsert, never throws, fire-and-forget). Never store `null` in those date fields: `null` sorts below dates, so `$min` could never set them.
+  - **Messages:** with `propertyInfo` → `recordBuyerMessagedSeller` (that listing, only if the receiver is its seller). Without a listing (chat opened from Messages, a profile, or an old "Message Seller" link) → `recordBuyerMessagedSellerWithoutListing`: credited on every listing the receiver sells where the sender already has a BuyerActivity doc or an offer (deleted offers count). The backfill applies the same rule to old messages, using the first message at or after the earliest activity on that listing, and skips the automatic RSVP message.
+  - **Saves:** unsaving hard-deletes the `Favorite`, so a save removed before tracking went live (commit b4e940a) can't be backfilled.
+  - Admin contracts are flagged `needsReview` when the answer is `independent`/`unsure` but activity exists (input for a possible 2% Buyer Platform Fee).
 - **Old `acceptOffer` (disabled)** ran in a transaction. It:
   - sets the property to Under Contract;
   - fills the PDF form templates with pdf-lib in `offer.utils.ts`: `offer_agreement.pdf` plus the Ohio or Kentucky property agreement, chosen by `property.countyType === 'OHIO'`;
@@ -88,8 +104,10 @@ Further details:
 
 ### Notifications and email
 - **`sendNotificationMessage`** (`modules/notification/notification.utils.ts`) saves a `Notification` doc and sends an FCM push if the user has an `fcmToken`. It is usually called fire-and-forget.
-- **Email** goes through `utils/mailSender.ts` (nodemailer, Gmail SMTP).
-- **Templates** are `public/view/*.html` with `{{placeholder}}` string replacement. Use `utils/activityEmail.ts` (`sendActivityEmail`) for generic activity emails because it HTML-escapes values.
+- **Email** goes through `utils/mailSender.ts` (nodemailer, Gmail SMTP). Every email is sent as `"BetterOffMarket" <NODEMAILER_HOST_EMAIL>`; the optional `EMAIL_FROM_NAME` overrides the name. Keep the address equal to the SMTP login, since Gmail rewrites any other `from` address.
+- **Latent bug:** `secure` is `true` when `NODE_ENV=production`, but port 587 needs `secure: false` (STARTTLS), so email would fail if production ever sets `NODE_ENV=production`.
+- **Templates** are `public/view/*.html` with `{{placeholder}}` string replacement.
+  - Label/value tables (`.field-table`) use a **percentage** label width (never fixed px or `nowrap`), plus a `@media (max-width: 480px)` block that stacks each label above its value and shrinks the outer (`.outer`) and `.content` padding. Fixed-width labels squeezed values into a 2-letter column in the Gmail phone app. The base `.btn` rule comes after the media block, so phone overrides need `!important`. Copy this from `property_under_contract.html` for new templates. The disabled-flow templates (`agreement.html`, `buyer_doc_completed.html`) still use the old fixed widths. Use `utils/activityEmail.ts` (`sendActivityEmail`) for generic activity emails because it HTML-escapes values.
 - **`public/`** is served statically.
 
 ### Realtime (`src/app/socket/`)

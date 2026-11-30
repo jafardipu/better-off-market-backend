@@ -19,6 +19,9 @@ router.post(
   authControllers.login,
 );
 
+// No auth: must work even when the access token has expired.
+router.post('/logout', authControllers.logout);
+
 router.post(
   '/refresh-token',
   validateRequest(authValidation.refreshTokenValidationSchema),

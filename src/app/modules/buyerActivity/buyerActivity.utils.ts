@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { Property } from '../properties/properties.models';
+import { Offer } from '../offer/offer.models';
 import { BuyerActivity } from './buyerActivity.models';
 import { BUYER_ACTIVITY_FIELDS } from './buyerActivity.constants';
 import { TBuyerActivityField } from './buyerActivity.interface';
@@ -104,6 +105,71 @@ export const recordBuyerMessagedSeller = async (
   } catch (error) {
     console.error(
       `Buyer activity firstMessagedSellerAt not recorded (sender ${String(senderId)}, property ${String(propertyId)}):`,
+      error,
+    );
+  }
+};
+
+// Chat messages WITHOUT a listing (chat opened from the Messages page, the
+// seller's profile, or a "Message Seller" link that didn't pass the listing):
+// records firstMessagedSellerAt for the sender on every listing whose seller
+// is the receiver AND on which the sender already has buyer activity or an
+// offer. $min keeps the earliest time. Never throws.
+export const recordBuyerMessagedSellerWithoutListing = async (
+  senderId: unknown,
+  receiverId: unknown,
+  at?: Date,
+): Promise<void> => {
+  try {
+    const sender = toIdString(senderId);
+    const receiver = toIdString(receiverId);
+    if (!sender || !receiver || sender === receiver) return;
+
+    const sentAt =
+      at instanceof Date && !Number.isNaN(at.getTime()) ? at : new Date();
+    const buyer = new Types.ObjectId(sender);
+    const seller = new Types.ObjectId(receiver);
+
+    const [activities, offerListings] = await Promise.all([
+      BuyerActivity.find({ buyer })
+        .select('property firstMessagedSellerAt')
+        .lean(),
+      // Raw driver: an offer counts even if it was later deleted (as in the backfill).
+      Offer.collection.distinct('property', { buyer, seller }),
+    ]);
+
+    // Listings that already have an earlier message need no write.
+    const alreadyRecorded = new Set(
+      activities
+        .filter(
+          activity =>
+            activity.firstMessagedSellerAt &&
+            activity.firstMessagedSellerAt <= sentAt,
+        )
+        .map(activity => String(activity.property)),
+    );
+    const candidates = [
+      ...activities.map(activity => activity.property),
+      ...offerListings,
+    ].filter(id => id && !alreadyRecorded.has(String(id)));
+    if (!candidates.length) return;
+
+    // Only listings the receiver sells (find skips deleted listings).
+    const listings = await Property.find({ _id: { $in: candidates }, seller })
+      .select('_id')
+      .lean();
+
+    await Promise.all(
+      listings.map(listing =>
+        recordBuyerActivity(sender, listing._id, 'firstMessagedSellerAt', {
+          sellerId: receiver,
+          at: sentAt,
+        }),
+      ),
+    );
+  } catch (error) {
+    console.error(
+      `Buyer activity firstMessagedSellerAt not recorded (sender ${String(senderId)}, receiver ${String(receiverId)}, no listing):`,
       error,
     );
   }

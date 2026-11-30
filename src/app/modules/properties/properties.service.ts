@@ -63,7 +63,8 @@ const createProperty = async (payload: IProperty) => {
     body: 'A seller submitted a new listing. Review it and approve or reject it.',
     detailLabel: 'Property',
     detailValue: address,
-    actionUrl: `${config.client_Url}/listings/${result._id}`,
+    // Admin email: the listing review page is on the admin dashboard.
+    actionUrl: `${config.admin_dashboard_url}/listings/${result._id}`,
     actionLabel: 'Review Listing',
   });
 

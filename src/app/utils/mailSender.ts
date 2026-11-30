@@ -14,7 +14,12 @@ export const sendEmail = async (to: string, subject: string, html: string) => {
   });
 
   await transporter.sendMail({
-    from: 'nurmdopu428@gmail.com', // sender address
+    // Inboxes show the name ("BetterOffMarket") instead of the bare address.
+    // The address must be the authenticated account; Gmail rewrites any other.
+    from: {
+      name: config.email_from_name,
+      address: config.nodemailer_host_email as string,
+    },
     to, // list of receivers
     subject,
     text: '', // plain text body

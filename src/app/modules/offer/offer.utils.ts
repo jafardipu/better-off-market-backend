@@ -7,6 +7,9 @@ import AppError from '../../error/AppError';
 import httpStatus from 'http-status';
 // NEW FLOW: offer-accept notifications
 import { sendNotificationMessage } from '../notification/notification.utils';
+import { sendEmail } from '../../utils/mailSender';
+import { escapeHtml } from '../../utils/activityEmail';
+import config from '../../config';
 
 
 const formatCurrency = (value: number | string | null | undefined): string => {
@@ -246,6 +249,8 @@ export const generatePropertyPdf = async (offer: IOffer): Promise<string | undef
 type TAcceptedOfferParty = {
     _id?: { toString(): string };
     fcmToken?: string;
+    name?: string;
+    email?: string;
 };
 
 type TAcceptedOfferProperty = {
@@ -253,6 +258,9 @@ type TAcceptedOfferProperty = {
     city?: string;
     state?: string;
     zipCode?: string;
+    parcelIds?: string | null;
+    titleCompany?: string | null;
+    closingDate?: string | Date | null;
 };
 
 const joinPresent = (parts: (string | null | undefined)[], separator: string) =>
@@ -299,22 +307,251 @@ export const buildSellerContractDetailsNotification = (
     link: `/user/offers-received/${offerId}?contractDetails=1`,
 });
 
+// ---- Accepted-terms email (both parties, every accept) ----
+
+// Dates are stored as calendar dates (UTC midnight), so format them in UTC.
+const formatTermDate = (value: unknown): string => {
+    if (value === null || value === '' || typeof value === 'undefined') return '';
+    const parsed = value instanceof Date ? value : new Date(String(value).trim());
+    if (Number.isNaN(parsed.getTime())) return String(value).trim();
+    return parsed.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+    });
+};
+
+const hasValue = (value: unknown) =>
+    value !== null && typeof value !== 'undefined' && String(value).trim() !== '';
+
+// "$250,000" / "$1,500.50"
+const formatMoney = (value: unknown): string => {
+    if (!hasValue(value)) return '';
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) return String(value).trim();
+    const fractionDigits = Number.isInteger(amount) ? 0 : 2;
+    return `$${amount.toLocaleString('en-US', {
+        minimumFractionDigits: fractionDigits,
+        maximumFractionDigits: fractionDigits,
+    })}`;
+};
+
+const FINANCING_LABELS: Record<string, string> = {
+    cash: 'Cash',
+    hard_money: 'Hard Money',
+    conventional: 'Conventional',
+    other: 'Other',
+};
+
+type TTermRow = [label: string, value: unknown];
+
+export const buildAcceptedTermsRows = (
+    terms: Record<string, any>,
+    property: TAcceptedOfferProperty,
+): TTermRow[] => {
+    const rows: TTermRow[] = [
+        ['Purchase Price', formatMoney(terms.offerAmount)],
+        ['Earnest Money', formatMoney(terms.earnestMoney)],
+        [
+            'Financing',
+            terms.financingType === 'other' && hasValue(terms.otherFinancingType)
+                ? `Other: ${terms.otherFinancingType}`
+                : FINANCING_LABELS[terms.financingType] ?? terms.financingType,
+        ],
+        ['Financing Terms', terms.financingTerms],
+        [
+            'Seller Contribution to Closing Costs',
+            terms.closingCostOption === 'requested'
+                ? hasValue(terms.sellerContribution)
+                    ? formatMoney(terms.sellerContribution)
+                    : 'Requested'
+                : 'None',
+        ],
+        [
+            'Inspection Contingency',
+            terms.inspectionContingency === 'yes'
+                ? hasValue(terms.inspectionDays)
+                    ? `Yes, ${terms.inspectionDays} days`
+                    : 'Yes'
+                : 'Waived',
+        ],
+        ['Appraisal Contingency', terms.appraisalContingency === 'yes' ? 'Yes' : 'Waived'],
+    ];
+
+    if (terms.hasAgent === 'yes') {
+        rows.push(
+            ["Buyer's Agent", terms.agentName || 'Yes'],
+            ['Brokerage', terms.brokerageName],
+            ['Commission', terms.commission],
+            ['Commission Paid By', terms.paidBy === 'seller' ? 'Seller' : terms.paidBy === 'buyer' ? 'Buyer' : ''],
+        );
+    } else {
+        rows.push(["Buyer's Agent", 'None']);
+    }
+
+    rows.push(
+        ['Personal Property Included', terms.personalPropertyIncluded],
+        ['Items To Be Removed', terms.itemsToBeRemoved],
+        ['Title Company', terms.titleCompany || property?.titleCompany],
+        ['Closing Date', formatTermDate(terms.closingDate || property?.closingDate)],
+        [
+            'Possession',
+            terms.possession === 'at_closing'
+                ? 'At closing'
+                : terms.possession === 'post_closing'
+                    ? hasValue(terms.sellerPostClosingDays)
+                        ? `After closing (seller may stay ${terms.sellerPostClosingDays} days)`
+                        : 'After closing'
+                    : '',
+        ],
+        ['Additional Terms', terms.additionalTerms],
+    );
+
+    return rows.filter(([, value]) => hasValue(value));
+};
+
+const renderRows = (rows: TTermRow[]) =>
+    rows
+        .map(
+            ([label, value]) =>
+                `<tr><td class="field-label">${escapeHtml(label)}</td><td class="field-value">${escapeHtml(String(value).trim())}</td></tr>`,
+        )
+        .join('\n');
+
+const renderParagraphs = (paragraphs: string[]) =>
+    paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`).join('\n');
+
+const offerAcceptedTemplatePath = path.join(
+    __dirname,
+    '../../../../public/view/offer_accepted.html',
+);
+
+export const buildOfferAcceptedEmail = ({
+    offerId,
+    recipientRole,
+    acceptedBy,
+    buyer,
+    seller,
+    property,
+    terms,
+    acceptedAt,
+}: {
+    offerId: string;
+    recipientRole: 'buyer' | 'seller';
+    acceptedBy: 'buyer' | 'seller';
+    buyer: TAcceptedOfferParty | null | undefined;
+    seller: TAcceptedOfferParty | null | undefined;
+    property: TAcceptedOfferProperty;
+    terms: Record<string, any>;
+    acceptedAt: Date;
+}) => {
+    const address = formatAcceptedOfferAddress(property);
+    const shortAddress = joinPresent([property?.streetAddress, property?.city], ', ');
+    const isBuyer = recipientRole === 'buyer';
+    const recipient = isBuyer ? buyer : seller;
+
+    const intro = [
+        `Congratulations on reaching an agreement to ${isBuyer ? 'purchase' : 'sell'} ${address}!`,
+        'Now that both parties have agreed to the terms, the next step is to prepare and execute a formal purchase agreement outlining the agreed-upon terms and conditions. The accepted terms are listed below for easy reference.',
+    ];
+
+    const nextSteps = [
+        'Once the agreement is signed by both parties, notify a trusted title company to begin coordinating the closing process and handling the necessary next steps.',
+        isBuyer
+            ? 'This is your first step toward closing. Congratulations again!'
+            : 'After the purchase agreement is signed, please submit the contract details for this property on BetterOffMarket so the listing is marked Under Contract.',
+    ];
+
+    const dealRows: TTermRow[] = [
+        ['Property', address],
+        ['Parcel ID(s)', property?.parcelIds],
+        ['Buyer', buyer?.name],
+        ['Seller', seller?.name],
+        [
+            'Accepted',
+            `${acceptedAt.toLocaleDateString('en-US', {
+                month: 'long',
+                day: 'numeric',
+                year: 'numeric',
+                timeZone: 'America/New_York',
+            })} by the ${acceptedBy}`,
+        ],
+    ];
+
+    const link = isBuyer
+        ? `/review-sent-offer?offer=${offerId}`
+        : `/user/offers-received/${offerId}${acceptedBy === 'buyer' ? '?contractDetails=1' : ''}`;
+
+    const title = "Congratulations! You've Reached an Agreement!";
+    const replacements: Record<string, string> = {
+        title: escapeHtml(title),
+        userName: escapeHtml(recipient?.name?.trim() || 'there'),
+        introHtml: renderParagraphs(intro),
+        dealRows: renderRows(dealRows.filter(([, value]) => hasValue(value))),
+        termsRows: renderRows(buildAcceptedTermsRows(terms ?? {}, property)),
+        nextStepsHtml: renderParagraphs(nextSteps),
+        actionUrl: `${config.client_Url}${link}`,
+        actionLabel: 'View Accepted Offer',
+        year: new Date().getFullYear().toString(),
+    };
+
+    // Replacer function, so "$" in amounts is never read as a pattern.
+    const html = Object.entries(replacements).reduce(
+        (content, [placeholder, value]) =>
+            content.replace(new RegExp(`{{${placeholder}}}`, 'g'), () => value),
+        fs.readFileSync(offerAcceptedTemplatePath, 'utf8'),
+    );
+
+    return {
+        to: recipient?.email?.trim() || '',
+        subject: shortAddress
+            ? `Congratulations! You've Reached an Agreement on ${shortAddress}`
+            : title,
+        html,
+    };
+};
+
 // Sends the accept notifications through the usual notification service
-// (saved record + push). Never throws; each failure is logged.
+// (saved record + push), plus the accepted-terms email to both parties.
+// Never throws; each failure is logged.
 export const notifyOfferAccepted = async ({
     offerId,
     acceptedBy,
     buyer,
     seller,
     property,
+    terms,
 }: {
     offerId: string;
     acceptedBy: 'buyer' | 'seller';
     buyer: TAcceptedOfferParty | null | undefined;
     seller: TAcceptedOfferParty | null | undefined;
     property: TAcceptedOfferProperty;
+    terms: Record<string, any>;
 }) => {
     const sends: { recipient: string; send: () => Promise<void> }[] = [];
+    const acceptedAt = new Date();
+
+    (['buyer', 'seller'] as const).forEach((recipientRole) => {
+        sends.push({
+            recipient: `${recipientRole} (email)`,
+            send: async () => {
+                const email = buildOfferAcceptedEmail({
+                    offerId,
+                    recipientRole,
+                    acceptedBy,
+                    buyer,
+                    seller,
+                    property,
+                    terms,
+                    acceptedAt,
+                });
+                if (!email.to) return;
+                await sendEmail(email.to, email.subject, email.html);
+            },
+        });
+    });
 
     if (buyer?._id) {
         sends.push({

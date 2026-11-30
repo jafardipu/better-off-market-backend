@@ -67,12 +67,36 @@
       .field-label {
         color: #00214c;
         font-weight: 700;
-        width: 170px;
-        white-space: nowrap;
+        width: 35%;
       }
       .field-value {
         color: #334236;
         word-break: break-word;
+      }
+      /* Phones: less outer padding, and each label sits above its value so the
+         value gets the full width instead of a narrow right-hand column. */
+      @media only screen and (max-width: 480px) {
+        .outer {
+          padding: 12px 8px !important;
+        }
+        .content {
+          padding: 20px 16px !important;
+        }
+        .field-table td {
+          display: block;
+          width: auto !important;
+        }
+        .field-table td.field-label {
+          padding-bottom: 2px;
+          border-bottom: none;
+        }
+        .field-table td.field-value {
+          padding-top: 0;
+        }
+        .btn {
+          display: block !important;
+          width: auto !important;
+        }
       }
       .btn {
         display: inline-block;
@@ -97,7 +121,7 @@
   <body>
     <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
       <tr>
-        <td align="center" style="padding: 20px">
+        <td align="center" class="outer" style="padding: 20px">
           <table class="container" role="presentation">
             <tr>
               <td>
@@ -159,7 +183,7 @@
                         <td class="field-value">{{submittedAt}}</td>
                       </tr>
                       <tr>
-                        <td class="field-label" style="white-space: normal">How the buyer first made contact</td>
+                        <td class="field-label">How the buyer first made contact</td>
                         <td class="field-value">{{buyerContactSource}}</td>
                       </tr>
                       <tr>

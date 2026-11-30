@@ -8,7 +8,10 @@ import { User } from '../../modules/user/user.models';
 import { sendActivityEmail } from '../../utils/activityEmail';
 import config from '../../config';
 // NEW FLOW: buyer activity tracking
-import { recordBuyerMessagedSeller } from '../../modules/buyerActivity/buyerActivity.utils';
+import {
+    recordBuyerMessagedSeller,
+    recordBuyerMessagedSellerWithoutListing,
+} from '../../modules/buyerActivity/buyerActivity.utils';
 
 interface IPayload {
     imageUrl?: string[]; // matches frontend's field name
@@ -92,9 +95,17 @@ const sendMessage = async (
 
         // NEW FLOW: buyer activity tracking — a message started from a listing's
         // "Message seller" button (propertyInfo._id) counts when it goes from a
-        // non-seller TO that listing's seller. Checked inside; never throws.
+        // non-seller TO that listing's seller. Without a listing, it counts on
+        // the receiver's listings the sender already has activity or an offer
+        // on. Checked inside; never throws.
         if (propertyId) {
             void recordBuyerMessagedSeller(user.userId, payload.receiver, propertyId);
+        } else {
+            void recordBuyerMessagedSellerWithoutListing(
+                user.userId,
+                payload.receiver,
+                message.createdAt,
+            );
         }
 
         await Chat.findByIdAndUpdate(chatId, { updatedAt: new Date() });

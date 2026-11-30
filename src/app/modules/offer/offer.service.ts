@@ -440,8 +440,22 @@ const acceptOffer = async (offerId: string, userId: string) => {
     //   { session },
     // )
 
-    const offerAcceptedBy =
-      offer?.buyer?._id?.toString() === userId ? 'buyer' : 'seller';
+    const isBuyer = offer?.buyer?._id?.toString() === userId;
+    const isSeller = offer?.seller?._id?.toString() === userId;
+
+    if (!isBuyer && !isSeller) {
+      throw new AppError(httpStatus.FORBIDDEN, 'You are not a party to this offer');
+    }
+
+    const offerAcceptedBy: OfferParty = isBuyer ? 'buyer' : 'seller';
+
+    // you can only accept terms the OTHER party proposed
+    if (offer.lastActionBy === offerAcceptedBy) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        'You cannot accept your own offer — wait for the other party to respond',
+      );
+    }
 
     // OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
     // // PDF generation happens outside the DB transaction (it's not a DB write),
@@ -495,7 +509,8 @@ const acceptOffer = async (offerId: string, userId: string) => {
     await session.commitTransaction();
 
     // NEW FLOW: accept notifications, sent only after the accept is committed.
-    // Always the buyer; the seller too when the buyer clicked Accept.
+    // In-app: always the buyer; the seller too when the buyer clicked Accept.
+    // Email: both parties, with the accepted terms.
     // notifyOfferAccepted never throws, so the response doesn't wait on it or fail with it.
     void notifyOfferAccepted({
       offerId: offer._id.toString(),
@@ -503,6 +518,7 @@ const acceptOffer = async (offerId: string, userId: string) => {
       buyer: offer.buyer as any,
       seller: offer.seller as any,
       property: offer.property as any,
+      terms: (offer.currentTerms as any)?.toObject?.() ?? offer.currentTerms,
     });
 
     return result;
@@ -580,16 +596,23 @@ const rejectOffer = async (offerId: string, userId: string) => {
   return result;
 };
 
-// The party who currently has an offer on the table pulls it back —
-// only allowed while the offer is still pending (i.e. no counter has been made yet)
+// The party whose terms are on the table (an offer or a counter) pulls them
+// back. This closes the whole negotiation; the buyer may then make a new offer.
 const withdrawOffer = async (offerId: string, userId: string) => {
-  const offer = await Offer.findById(offerId);
+  const offer = await Offer.findById(offerId)
+    .populate('property')
+    .populate('buyer')
+    .populate('seller');
   if (!offer) {
     throw new AppError(httpStatus.NOT_FOUND, 'Offer not found');
   }
 
-  const isBuyer = offer.buyer.toString() === userId;
-  const isSeller = offer.seller.toString() === userId;
+  const buyer = offer.buyer as any;
+  const seller = offer.seller as any;
+  const property = offer.property as any;
+
+  const isBuyer = buyer?._id?.toString() === userId;
+  const isSeller = seller?._id?.toString() === userId;
 
   if (!isBuyer && !isSeller) {
     throw new AppError(
@@ -598,10 +621,10 @@ const withdrawOffer = async (offerId: string, userId: string) => {
     );
   }
 
-  if (offer.status !== OFFER_STATUS.pending) {
+  if (CLOSED_OFFER_STATUSES.includes(offer.status)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      'Only a pending offer can be withdrawn',
+      'This offer is closed and can no longer be withdrawn',
     );
   }
 
@@ -615,11 +638,71 @@ const withdrawOffer = async (offerId: string, userId: string) => {
     );
   }
 
-  const result = await Offer.findByIdAndUpdate(
-    offerId,
-    { status: OFFER_STATUS.withdrawn },
+  const update: Record<string, string> = { status: OFFER_STATUS.withdrawn };
+  const lastIndex = (offer.history?.length ?? 0) - 1;
+  if (lastIndex >= 0) {
+    update[`history.${lastIndex}.status`] = OFFER_STATUS.withdrawn;
+  }
+
+  // Only applies if nobody acted meanwhile: accept/reject change the status and
+  // a counter by the other party flips lastActionBy (and is the only thing that
+  // adds history), so lastIndex still points at the latest entry.
+  const result = await Offer.findOneAndUpdate(
+    {
+      _id: offerId,
+      status: offer.status,
+      lastActionBy: actingAs,
+    },
+    update,
     { new: true },
   );
+
+  if (!result) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      'This offer was just updated by the other party. Reload and try again.',
+    );
+  }
+
+  // ======= notify the other party =======
+  const address = propertyAddress(
+    property?.streetAddress,
+    property?.city,
+    property?.state,
+    property?.zipCode,
+    property?.county,
+  );
+  const withdrawnBySeller = actingAs === 'seller';
+  const actor = withdrawnBySeller ? seller : buyer;
+  const recipient = withdrawnBySeller ? buyer : seller;
+  const what = withdrawnBySeller ? 'counter offer' : 'offer';
+  const link = withdrawnBySeller
+    ? `/review-sent-offer?offer=${offerId}`
+    : `/user/offers-received/${offerId}`;
+
+  if (recipient?._id) {
+    void sendNotificationMessage({
+      message: `${actor?.name} withdrew their ${what}`,
+      description: `${actor?.name} has withdrawn their ${what} on ${address}.`,
+      userId: recipient._id.toString(),
+      fcmToken: recipient.fcmToken,
+      link,
+    }).catch((error) => {
+      console.error('Failed to notify about withdrawn offer:', error);
+    });
+  }
+
+  sendActivityEmail({
+    to: recipient?.email,
+    userName: recipient?.name,
+    subject: 'An offer was withdrawn',
+    title: 'Offer Withdrawn',
+    body: `${actor?.name} has withdrawn their ${what}. This negotiation is now closed.`,
+    detailLabel: 'Property',
+    detailValue: address,
+    actionUrl: `${config.client_Url}${link}`,
+    actionLabel: 'View Offer',
+  });
 
   return result;
 };

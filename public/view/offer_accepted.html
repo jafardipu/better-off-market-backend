@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{title}}</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        background: #f9feff;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      .container {
+        width: 100%;
+        max-width: 600px;
+        margin: 0 auto;
+      }
+      .card {
+        background: #fff;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+      }
+      .header {
+        background: #00214c;
+        padding: 20px;
+        text-align: center;
+        color: #fff;
+        font-size: 20px;
+        font-weight: 700;
+      }
+      .content {
+        padding: 24px;
+        color: #334236;
+        font-size: 16px;
+        line-height: 1.5;
+      }
+      .section-title {
+        margin: 24px 0 8px;
+        color: #00214c;
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .field-table {
+        width: 100%;
+        margin: 0 0 20px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #ebf4ff;
+      }
+      .field-table td {
+        padding: 10px 16px;
+        font-size: 14px;
+        border-bottom: 1px solid #e2eef5;
+        vertical-align: top;
+      }
+      .field-table tr:last-child td {
+        border-bottom: none;
+      }
+      .field-label {
+        color: #00214c;
+        font-weight: 700;
+        width: 40%;
+      }
+      .field-value {
+        color: #334236;
+        white-space: pre-line;
+        word-break: break-word;
+      }
+      /* Phones: less outer padding, and each label sits above its value so the
+         value gets the full width instead of a narrow right-hand column. */
+      @media only screen and (max-width: 480px) {
+        .outer {
+          padding: 12px 8px !important;
+        }
+        .content {
+          padding: 20px 16px !important;
+        }
+        .field-table td {
+          display: block;
+          width: auto !important;
+        }
+        .field-table td.field-label {
+          padding-bottom: 2px;
+          border-bottom: none;
+        }
+        .field-table td.field-value {
+          padding-top: 0;
+        }
+        .btn {
+          display: block !important;
+          width: auto !important;
+        }
+      }
+      .btn {
+        display: block;
+        text-decoration: none;
+        padding: 12px 20px;
+        border-radius: 8px;
+        background: #41839e;
+        color: #fff !important;
+        font-weight: 600;
+        width: 90%;
+        margin: 16px auto 0;
+        text-align: center;
+      }
+      .note {
+        margin-top: 24px;
+        font-size: 12px;
+        color: #8b8b8b;
+      }
+      .footer {
+        font-size: 12px;
+        color: #8b8b8b;
+        text-align: center;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+      <tr>
+        <td align="center" class="outer" style="padding: 20px">
+          <table class="container" role="presentation">
+            <tr>
+              <td>
+                <div class="card">
+                  <div class="header">{{title}}</div>
+                  <div class="content">
+                    <p>Hello {{userName}},</p>
+                    {{introHtml}}
+
+                    <div class="section-title">Deal Summary</div>
+                    <table class="field-table" role="presentation">
+                      {{dealRows}}
+                    </table>
+
+                    <div class="section-title">Accepted Terms</div>
+                    <table class="field-table" role="presentation">
+                      {{termsRows}}
+                    </table>
+
+                    {{nextStepsHtml}}
+
+                    <a href="{{actionUrl}}" target="_blank" class="btn">{{actionLabel}}</a>
+
+                    <p class="note">
+                      This summary of the accepted terms is provided for your
+                      reference only. It is not a purchase agreement and is not
+                      binding. Please have a formal purchase agreement prepared
+                      and signed by both parties.
+                    </p>
+                  </div>
+                  <div class="footer">
+                    &copy; {{year}} BetterOffMarket. All rights reserved.
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

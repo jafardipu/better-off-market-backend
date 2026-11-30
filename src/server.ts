@@ -9,6 +9,14 @@ import { defaultTask } from './app/utils/defaultTask';
 import dns from 'dns';
 dns.setServers(['8.8.8.8', '1.1.1.1']);
 
+if (!config.admin_dashboard_url) {
+  console.warn(
+    colors.red.bold(
+      '⚠️  ADMIN_DASHBOARD_URL is not set: buttons in admin emails ("View Property Contracts", "Review Listing") will not open the admin dashboard. Set it in .env to the dashboard base URL.',
+    ),
+  );
+}
+
 const socketServer = createServer(app);
 let server: Server;
 

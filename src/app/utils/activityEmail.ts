@@ -14,7 +14,7 @@ type ActivityEmail = {
     actionLabel: string;
 };
 
-const escapeHtml = (value: string) =>
+export const escapeHtml = (value: string) =>
     value.replace(/[&<>"']/g, (character) => {
         const entities: Record<string, string> = {
             '&': '&amp;',
