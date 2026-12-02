@@ -102,7 +102,6 @@ export const notifyGetInTouchSubscribers = async (
             property.city,
             property.state,
             property.zipCode,
-            property.county,
         )),
         sellerName: escapeHtml(sellerName),
         extraFields: emailNotice.extraFields ?? '',

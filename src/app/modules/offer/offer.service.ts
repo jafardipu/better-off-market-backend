@@ -95,7 +95,7 @@ const createOffer = async (
 
   const notificationPayload = {
     message: `A Offer received from ${buyer?.name} for your property `,
-    description: `Please review the offer for your property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode, property.county)} and respond accordingly.`,
+    description: `Please review the offer for your property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode)} and respond accordingly.`,
     userId: seller._id.toString(),
     fcmToken: seller?.fcmToken,
     link: `/user/offers-received/${result._id}`,
@@ -108,7 +108,6 @@ const createOffer = async (
     property.city,
     property.state,
     property.zipCode,
-    property.county,
   );
   sendActivityEmail({
     to: seller?.email,
@@ -126,8 +125,8 @@ const createOffer = async (
 
   if (admin?._id) {
     const adminNotificationPayload = {
-      message: `A Offer submitted for  property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode, property.county)} by ${buyer?.name}`,
-      description: `${buyer?.name} has  submitted an offer for ${seller?.name} property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode, property.county)}.`,
+      message: `A Offer submitted for  property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode)} by ${buyer?.name}`,
+      description: `${buyer?.name} has  submitted an offer for ${seller?.name} property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode)}.`,
       userId: admin._id.toString(),
       fcmToken: admin?.fcmToken,
       link: `/orders/${result._id}`,
@@ -213,7 +212,7 @@ const counterOffer = async (
 
   const notificationPayload = {
     message: `A counter offer has been received from ${actingAs} ${actingAs === 'buyer' ? buyer?.name : seller?.name}.`,
-    description: `${actingAs === 'buyer' ? buyer?.name : seller?.name} has submitted a counter offer for the property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode, property.county)}.`,
+    description: `${actingAs === 'buyer' ? buyer?.name : seller?.name} has submitted a counter offer for the property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode)}.`,
     userId: actingAs === 'buyer' ? seller._id.toString() : buyer._id.toString(),
     fcmToken: actingAs === 'buyer' ? seller.fcmToken : buyer.fcmToken,
     link: actingAs === 'buyer' ? `/user/offers-received/${offerId}` : `/review-sent-offer?offer=${offerId}`,
@@ -226,7 +225,6 @@ const counterOffer = async (
     property.city,
     property.state,
     property.zipCode,
-    property.county,
   );
   const recipient = actingAs === 'buyer' ? seller : buyer;
   sendActivityEmail({
@@ -245,7 +243,7 @@ const counterOffer = async (
 
   const adminNotificationPayload = {
     message: `A new counter offer has been submitted.`,
-    description: `A counter offer has been submitted from ${actingAs} ${actingAs === 'buyer' ? buyer?.name : seller?.name} for the property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode, property.county)}.`,
+    description: `A counter offer has been submitted from ${actingAs} ${actingAs === 'buyer' ? buyer?.name : seller?.name} for the property ${propertyAddress(property.streetAddress, property.city, property.state, property.zipCode)}.`,
     userId: admin._id?.toString()!,
     fcmToken: admin.fcmToken,
   };
@@ -584,7 +582,7 @@ const rejectOffer = async (offerId: string, userId: string) => {
 
   const notificationPayload = {
     message: offerRejectedBy === 'seller' ? `Your offer has been rejected by seller. ` : `Your offer has been rejected by buyer. `,
-    description: `The offer has been rejected by ${offerRejectedBy === 'seller' ? "seller" : "buyer"} ${offerRejectedBy === 'seller' ? seller?.name : buyer?.name} for the property  ${property?.streetAddress}, ${property?.city}, ${property?.state}, ${property?.zipCode}, ${property?.county}.`,
+    description: `The offer has been rejected by ${offerRejectedBy === 'seller' ? "seller" : "buyer"} ${offerRejectedBy === 'seller' ? seller?.name : buyer?.name} for the property  ${property?.streetAddress}, ${property?.city}, ${property?.state}, ${property?.zipCode}.`,
     userId: offerRejectedBy === 'seller' ? buyer?._id?.toString() : seller?._id?.toString(),
     fcmToken: offerRejectedBy === 'seller' ? buyer?.fcmToken : seller?.fcmToken,
     link: offerRejectedBy === 'seller' ? `/review-sent-offer?offer=${offer?._id}` : `/user/offers-received/${offer?._id}`,
@@ -670,7 +668,6 @@ const withdrawOffer = async (offerId: string, userId: string) => {
     property?.city,
     property?.state,
     property?.zipCode,
-    property?.county,
   );
   const withdrawnBySeller = actingAs === 'seller';
   const actor = withdrawnBySeller ? seller : buyer;

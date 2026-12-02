@@ -96,7 +96,6 @@ const sendAgreementCompletionEmails = async (
         property.city,
         property.state,
         property.zipCode,
-        property.county,
     );
     const commonReplacements = {
         propertyAddress: address,
@@ -175,7 +174,7 @@ export const addSellerAuthorizedSigner = async (offerId: string, payload: IAutho
                 .readFileSync(contactEmailPath, 'utf8')
                 .replace('{{userName}}', signer.name)
                 .replace('{{name}}', seller?.name)
-                .replace('{{propertyAddress}}', propertyAddress(property?.streetAddress, property?.city, property?.state, property?.zip, property?.county))
+                .replace('{{propertyAddress}}', propertyAddress(property?.streetAddress, property?.city, property?.state, property?.zipCode))
                 .replace('{{name}}', seller?.name)
                 .replace('{{agreementUrl}}', `${config.client_Url}/agreement/${offer?._id}?email=${signer?.email}&user=seller`)
                 .replace('{{year}}', new Date().getFullYear().toString()),
@@ -240,7 +239,7 @@ export const addBuyerAuthorizedSigner = async (offerId: string, payload: IAuthor
                 .replace('{{name}}', buyer?.name)
                 .replace(
                     '{{propertyAddress}}',
-                    propertyAddress(property?.streetAddress, property?.city, property?.state, property?.zip, property?.county),
+                    propertyAddress(property?.streetAddress, property?.city, property?.state, property?.zipCode),
                 )
                 .replace('{{name}}', buyer?.name)
                 .replace('{{agreementUrl}}', `${config.client_Url}/agreement/${offer?._id}?email=${signer?.email}&user=buyer`)

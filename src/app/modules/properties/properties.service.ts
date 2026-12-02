@@ -40,7 +40,7 @@ const createProperty = async (payload: IProperty) => {
 
   const notificationPayload = {
     message: `A new property has been added`,
-    description: ` A new property has been added from ${payload?.streetAddress}, ${payload?.city}, ${payload?.state}, ${payload?.zipCode}, ${payload?.county}. Please review it and take appropriate action.`,
+    description: ` A new property has been added from ${payload?.streetAddress}, ${payload?.city}, ${payload?.state}, ${payload?.zipCode}. Please review it and take appropriate action.`,
     userId: admin?._id?.toString()!,
     fcmToken: admin?.fcmToken,
     link: `/listings/${result._id}`,
@@ -53,7 +53,6 @@ const createProperty = async (payload: IProperty) => {
     payload.city,
     payload.state,
     payload.zipCode,
-    payload.county,
   );
   sendActivityEmail({
     to: admin?.email,
@@ -528,7 +527,7 @@ const deleteProperty = async (
     if (seller?._id) {
       void sendNotificationMessage({
         message: 'Deleted your listed property',
-        description: `Your listed property from ${result.streetAddress}, ${result.city}, ${result.state}, ${result.zipCode}, ${result.county} has been deleted by the admin.`,
+        description: `Your listed property from ${result.streetAddress}, ${result.city}, ${result.state}, ${result.zipCode} has been deleted by the admin.`,
         userId: seller._id.toString(),
         fcmToken: seller.fcmToken,
         link: '/properties-list',
@@ -552,7 +551,7 @@ const approveProperty = async (id: string) => {
 
   const notificationPayload = {
     message: `Approved your listed property`,
-    description: `Your listed property from ${result?.streetAddress}, ${result?.city}, ${result?.state}, ${result?.zipCode}, ${result?.county} has been approved by the admin.`,
+    description: `Your listed property from ${result?.streetAddress}, ${result?.city}, ${result?.state}, ${result?.zipCode} has been approved by the admin.`,
     userId: seller?._id?.toString()!,
     fcmToken: seller?.fcmToken,
     link: `/properties-list/${result._id}`,
@@ -565,7 +564,6 @@ const approveProperty = async (id: string) => {
     result.city,
     result.state,
     result.zipCode,
-    result.county,
   );
   sendActivityEmail({
     to: seller?.email,
@@ -598,7 +596,7 @@ const rejectProperty = async (id: string) => {
 
   const notificationPayload = {
     message: `Rejected your listed property`,
-    description: `Your listed property from ${result?.streetAddress}, ${result?.city}, ${result?.state}, ${result?.zipCode}, ${result?.county} has been rejected by the admin.`,
+    description: `Your listed property from ${result?.streetAddress}, ${result?.city}, ${result?.state}, ${result?.zipCode} has been rejected by the admin.`,
     userId: seller?._id?.toString()!,
     fcmToken: seller?.fcmToken,
     link: `/properties-list/${result._id}`,

@@ -16,6 +16,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 | Run build | `npm run start:prod` | `node dist/server.js`. `npm start` is only `tsc --watch` and does **not** start the server |
 | Seed | `npm run seed` | Runs `defaultTask()` and exits |
 | Buyer activity backfill | `npm run backfill:buyer-activity` | Safe to re-run (`$min` upserts only; never clears or moves a date later). `-- --dry-run` prints the per-field counts without writing. After a build: `node dist/scripts/backfillBuyerActivity.js` |
+| Trim property addresses | `npm run trim:property-addresses` | One-time cleanup (the schema now trims `streetAddress`/`state`/`city`/`zipCode`/`county`). Raw collection, so soft-deleted listings are included and `updatedAt` isn't touched; only strings with extra whitespace match, so it's safe to re-run. `-- --dry-run` prints the counts |
 | Scaffold module | `npm run generate` | Interactive: asks for the parent path (`src/app/modules`) and the module name. The generated service imports `../../builder/QueryBuilder`; change it to `../../class/builder/QueryBuilder` |
 | Lint | `ESLINT_USE_FLAT_CONFIG=false npx eslint --ext .ts src` | `npm run lint:check` is broken: ESLint 8.57 prefers `eslint.config.mjs`, which imports packages that are not installed (`globals`, `typescript-eslint`). Forcing the legacy `.eslintrc` works; about 35 errors already exist |
 
@@ -103,11 +104,14 @@ Further details:
 - **Ohio check mismatch:** generation checks `countyType` for Ohio, but signing checks `property.state`.
 
 ### Notifications and email
+- **Addresses in notifications and emails** are Street, City, State, Zip, with **no county** (client request). `propertyAddress()` in `properties.utils.ts` only adds county when it's passed as the 5th argument; only the dashboard chart labels (`buildPropertyLabel`) still pass it.
 - **`sendNotificationMessage`** (`modules/notification/notification.utils.ts`) saves a `Notification` doc and sends an FCM push if the user has an `fcmToken`. It is usually called fire-and-forget.
 - **Email** goes through `utils/mailSender.ts` (nodemailer, Gmail SMTP). Every email is sent as `"BetterOffMarket" <NODEMAILER_HOST_EMAIL>`; the optional `EMAIL_FROM_NAME` overrides the name. Keep the address equal to the SMTP login, since Gmail rewrites any other `from` address.
 - **Latent bug:** `secure` is `true` when `NODE_ENV=production`, but port 587 needs `secure: false` (STARTTLS), so email would fail if production ever sets `NODE_ENV=production`.
 - **Templates** are `public/view/*.html` with `{{placeholder}}` string replacement.
-  - Label/value tables (`.field-table`) use a **percentage** label width (never fixed px or `nowrap`), plus a `@media (max-width: 480px)` block that stacks each label above its value and shrinks the outer (`.outer`) and `.content` padding. Fixed-width labels squeezed values into a 2-letter column in the Gmail phone app. The base `.btn` rule comes after the media block, so phone overrides need `!important`. Copy this from `property_under_contract.html` for new templates. The disabled-flow templates (`agreement.html`, `buyer_doc_completed.html`) still use the old fixed widths. Use `utils/activityEmail.ts` (`sendActivityEmail`) for generic activity emails because it HTML-escapes values.
+  - Label/value tables (`.field-table`) use a **percentage** label width (never fixed px or `nowrap`), plus a `@media (max-width: 480px)` block that stacks each label above its value and shrinks the outer (`.outer`) and `.content` padding. Fixed-width labels squeezed values into a 2-letter column in the Gmail phone app. The base `.btn` rule comes after the media block, so phone overrides need `!important`. Copy this from `property_under_contract.html` for new templates. The disabled-flow templates (`agreement.html`, `buyer_doc_completed.html`) still use the old fixed widths.
+  - Use `utils/activityEmail.ts` (`sendActivityEmail`) for generic activity emails because it HTML-escapes values. Its optional `property: { address, url? }` adds a "Property" row (address linked when `url` is set).
+  - **New-message email** (`send_message`): when the message has `propertyInfo` (sent from a listing's "Message Seller" button), the email shows that listing's address from the DB, linked to `${CLIENT_URL}/properties-list/:id`. For a deleted listing it shows the message's address without a link.
 - **`public/`** is served statically.
 
 ### Realtime (`src/app/socket/`)

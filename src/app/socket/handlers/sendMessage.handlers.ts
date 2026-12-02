@@ -5,6 +5,7 @@ import { Message } from '../../modules/message/message.model';
 import { serializeMessage } from '../utils/serializeMessage';
 import { pushChatLists } from './chatList.handlers';
 import { User } from '../../modules/user/user.models';
+import { Property } from '../../modules/properties/properties.models';
 import { sendActivityEmail } from '../../utils/activityEmail';
 import config from '../../config';
 // NEW FLOW: buyer activity tracking
@@ -21,12 +22,45 @@ interface IPayload {
     propertyInfo?: { _id: string; address: string; image?: string };
 }
 
+type TListingAddress = {
+    streetAddress?: string;
+    city?: string;
+    state?: string;
+    zipCode?: string | number;
+};
+
+// Same format as the chat's listing card: "Street, City, ST 12345".
+const formatListingAddress = (listing: TListingAddress) =>
+    [listing.streetAddress, listing.city, [listing.state, listing.zipCode].filter(Boolean).join(' ')]
+        .filter(Boolean)
+        .join(', ');
+
 // Emails the receiver about a new message, with a link that opens the conversation.
-const sendNewMessageEmail = async (senderId: string, payload: IPayload) => {
-    const [sender, receiverUser] = await Promise.all([
+// A message sent from a listing's "Message Seller" button (propertyInfo) also
+// shows that listing's address, linked to the listing on the website.
+const sendNewMessageEmail = async (
+    senderId: string,
+    payload: IPayload,
+    propertyInfo?: { _id: string; address: string },
+) => {
+    const [sender, receiverUser, listing] = await Promise.all([
         User.findById(senderId).select('name'),
         User.findById(payload.receiver).select('name email'),
+        // The address and link come from the listing itself. Deleted listings
+        // aren't found, so the email never links to a page that 404s.
+        propertyInfo
+            ? Property.findById(propertyInfo._id)
+                .select('streetAddress city state zipCode')
+                .lean<TListingAddress & { _id: unknown }>()
+                .catch(() => null)
+            : null,
     ]);
+    const property = propertyInfo && {
+        address: (listing && formatListingAddress(listing)) || propertyInfo.address,
+        ...(listing
+            ? { url: `${config.client_Url}/properties-list/${encodeURIComponent(String(listing._id))}` }
+            : {}),
+    };
     const preview = payload.text?.trim()
         ? payload.text.trim().slice(0, 180)
         : payload.imageUrl?.length
@@ -43,6 +77,7 @@ const sendNewMessageEmail = async (senderId: string, payload: IPayload) => {
         detailValue: preview,
         actionUrl: `${config.client_Url}/message?user=${encodeURIComponent(senderId)}`,
         actionLabel: 'Open Messages',
+        property,
     });
 };
 
@@ -121,7 +156,7 @@ const sendMessage = async (
 
         // The email is not awaited, so the sender's ack doesn't wait for it.
         if (payload.receiver && payload.receiver !== user.userId) {
-            void sendNewMessageEmail(user.userId, payload).catch((error) => {
+            void sendNewMessageEmail(user.userId, payload, propertyInfo).catch((error) => {
                 console.error('New message email failed:', error);
             });
         }

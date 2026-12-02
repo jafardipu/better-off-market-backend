@@ -457,10 +457,10 @@ export const buildOfferAcceptedEmail = ({
     ];
 
     const nextSteps = [
-        'Once the agreement is signed by both parties, notify a trusted title company to begin coordinating the closing process and handling the necessary next steps.',
+        'Once you have a signed agreement, notify the title company so they can begin coordinating the closing process.',
         isBuyer
             ? 'This is your first step toward closing. Congratulations again!'
-            : 'After the purchase agreement is signed, please submit the contract details for this property on BetterOffMarket so the listing is marked Under Contract.',
+            : 'After the purchase agreement is executed, please be sure to mark the listing as Under Contract on BetterOffMarket.',
     ];
 
     const dealRows: TTermRow[] = [
