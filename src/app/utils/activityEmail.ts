@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { sendEmail } from './mailSender';
+import { greetingName } from './greetingName';
 
 type ActivityEmail = {
     to?: string;
@@ -14,6 +15,8 @@ type ActivityEmail = {
     actionLabel: string;
     // Optional listing shown above the detail row; the address is a link when `url` is set.
     property?: { address: string; url?: string };
+    // Optional text link under the button.
+    secondaryAction?: { url: string; label: string };
 };
 
 export const escapeHtml = (value: string) =>
@@ -41,13 +44,19 @@ const propertyRowHtml = (property?: ActivityEmail['property']) => {
     return `<tr><td class="field-label">Property</td><td class="field-value">${value}</td></tr>`;
 };
 
+// Link for the template's {{secondaryAction}}; empty when not set.
+const secondaryActionHtml = (action?: ActivityEmail['secondaryAction']) => {
+    if (!action?.url || !action.label) return '';
+    return `<p style="text-align: center; margin-top: 16px;"><a href="${escapeHtml(action.url)}" target="_blank" style="color: #41839e; text-decoration: underline;">${escapeHtml(action.label)}</a></p>`;
+};
+
 export const sendActivityEmail = (payload: ActivityEmail) => {
     const to = payload.to?.trim();
     if (!to) return;
 
     try {
         const replacements: Record<string, string> = {
-            userName: payload.userName?.trim() || 'there',
+            userName: greetingName(payload.userName),
             title: payload.title,
             body: payload.body,
             detailLabel: payload.detailLabel,
@@ -64,7 +73,8 @@ export const sendActivityEmail = (payload: ActivityEmail) => {
                 return content.replace(new RegExp(`{{${placeholder}}}`, 'g'), () => safeValue);
             }, fs.readFileSync(templatePath, 'utf8'))
             // Already-escaped HTML, so it is inserted as is.
-            .replace(/{{propertyRow}}/g, () => propertyRowHtml(payload.property));
+            .replace(/{{propertyRow}}/g, () => propertyRowHtml(payload.property))
+            .replace(/{{secondaryAction}}/g, () => secondaryActionHtml(payload.secondaryAction));
 
         void sendEmail(to, payload.subject, html).catch((error) => {
             console.error(`Failed to send activity email to ${to}:`, error);

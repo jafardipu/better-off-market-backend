@@ -8,7 +8,11 @@ export type PhotoOrderEntry =
     | { type: 'url'; url: string }
     | { type: 'file'; index: number };
 
-const MIN_PHOTOS = 5;
+import {
+    MAX_PROPERTY_PHOTOS,
+    MAX_PROPERTY_PHOTOS_MESSAGE,
+    MIN_PROPERTY_PHOTOS,
+} from './properties.constants';
 
 export const resolvePhotoOrder = (
     photoOrder: unknown,
@@ -73,11 +77,15 @@ export const resolvePhotoOrder = (
         );
     });
 
-    if (photos.length < MIN_PHOTOS) {
+    if (photos.length < MIN_PROPERTY_PHOTOS) {
         throw new AppError(
             httpStatus.BAD_REQUEST,
             'Minimum 5 high-res photos required',
         );
+    }
+
+    if (photos.length > MAX_PROPERTY_PHOTOS) {
+        throw new AppError(httpStatus.BAD_REQUEST, MAX_PROPERTY_PHOTOS_MESSAGE);
     }
 
     return photos;
@@ -86,14 +94,69 @@ export const resolvePhotoOrder = (
 export const isUrlList = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+// ---- Document public names ----
+// `documentNames[i]` names the existing document `documents[i]` (a URL);
+// `uploadedDocumentNames[i]` names the i-th uploaded "documents" file. Both
+// arrays are optional (older clients don't send them); a missing array, a
+// missing index or "" means the stored name / the file's original name.
+
+export const MAX_DOCUMENT_NAME_LENGTH = 100;
+
+export type DocumentNames = {
+    existing?: (string | undefined)[];
+    uploaded?: (string | undefined)[];
+};
+
+const parseNameList = (value: unknown, field: string) => {
+    if (value === undefined || value === null) return undefined;
+    if (!Array.isArray(value)) {
+        throw new AppError(httpStatus.BAD_REQUEST, `${field} must be an array of strings`);
+    }
+
+    return value.map((item, index) => {
+        if (item === undefined || item === null) return undefined;
+        if (typeof item !== 'string') {
+            throw new AppError(
+                httpStatus.BAD_REQUEST,
+                `Document name at position ${index + 1} must be text`,
+            );
+        }
+        // Strip HTML tags and any stray angle brackets, then trim.
+        const name = item.replace(/<[^>]*>/g, '').replace(/[<>]/g, '').trim();
+        if (name.length > MAX_DOCUMENT_NAME_LENGTH) {
+            throw new AppError(
+                httpStatus.BAD_REQUEST,
+                `Document name at position ${index + 1} must be ${MAX_DOCUMENT_NAME_LENGTH} characters or fewer`,
+            );
+        }
+        return name || undefined;
+    });
+};
+
+// Reads and validates both arrays and removes them from the body (they are
+// not Property fields). Call before uploading anything.
+export const takeDocumentNames = (body: Record<string, unknown> | undefined): DocumentNames => {
+    if (!body) return {};
+    const names: DocumentNames = {
+        existing: parseNameList(body.documentNames, 'documentNames'),
+        uploaded: parseNameList(body.uploadedDocumentNames, 'uploadedDocumentNames'),
+    };
+    delete body.documentNames;
+    delete body.uploadedDocumentNames;
+    return names;
+};
+
+// Keeps each listed document's stored fields (incl. _id) and applies its new
+// public name, if one was given.
 export const resolveKeptDocuments = (
     urls: string[],
     existingDocuments: IDocument[],
+    names?: DocumentNames['existing'],
 ): IDocument[] => {
     const byUrl = new Map(existingDocuments.map((document) => [document.url, document]));
 
-    return urls.map((url) => {
-        const document = byUrl.get(url);
+    return urls.map((url, index) => {
+        const document = byUrl.get(url) as (IDocument & { _id?: unknown }) | undefined;
         if (!document) {
             throw new AppError(
                 httpStatus.BAD_REQUEST,
@@ -102,7 +165,8 @@ export const resolveKeptDocuments = (
         }
 
         return {
-            name: document.name,
+            ...(document._id ? { _id: document._id } : {}),
+            name: names?.[index] || document.name,
             size: document.size,
             updated: document.updated,
             url: document.url,

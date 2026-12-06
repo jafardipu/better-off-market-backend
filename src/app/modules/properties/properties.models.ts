@@ -6,7 +6,10 @@ import {
   HOA_OPTIONS,
   HOA_FREQUENCY,
   STATUS_OPTIONS,
-  STATUS
+  STATUS,
+  MIN_PROPERTY_PHOTOS,
+  MAX_PROPERTY_PHOTOS,
+  MAX_PROPERTY_PHOTOS_MESSAGE,
 } from './properties.constants';
 
 const LocationSchema = new Schema<ILocation>(
@@ -140,10 +143,16 @@ const propertySchema: Schema<IProperty> = new Schema(
     photos: {
       type: [String],
       required: true,
-      validate: {
-        validator: (v: string[]) => v.length >= 5,
-        message: 'Minimum 5 high-res photos required',
-      },
+      validate: [
+        {
+          validator: (v: string[]) => v.length >= MIN_PROPERTY_PHOTOS,
+          message: 'Minimum 5 high-res photos required',
+        },
+        {
+          validator: (v: string[]) => v.length <= MAX_PROPERTY_PHOTOS,
+          message: MAX_PROPERTY_PHOTOS_MESSAGE,
+        },
+      ],
     },
     documents: {
       type: [

@@ -42,6 +42,10 @@ const startHttpServer = () =>
       );
       resolve(s);
     });
+    // Node's default requestTimeout (5 min) would cut off a listing upload of
+    // up to 100 large photos on a slow connection; this also covers the time
+    // spent passing them on to S3.
+    s.requestTimeout = 60 * 60 * 1000;
     s.on('error', reject);
   });
 

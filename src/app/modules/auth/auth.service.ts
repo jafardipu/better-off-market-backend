@@ -1,3 +1,4 @@
+import { greetingName } from '../../utils/greetingName';
 import jwt, { JwtPayload, Secret } from 'jsonwebtoken';
 import httpStatus from 'http-status';
 import AppError from '../../error/AppError';
@@ -174,7 +175,7 @@ const forgotPassword = async (email: string) => {
     fs
       .readFileSync(otpEmailPath, 'utf8')
       .replace('{{otpCode}}', otp)
-      .replace('{{fullName}}', user?.name)
+      .replace('{{fullName}}', greetingName(user?.name))
       .replace(
         '{{resetUrl}}',
         `${config.server_url}/auth/reset-password-page?token=${token}`.trim(),

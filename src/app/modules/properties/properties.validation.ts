@@ -4,6 +4,8 @@ import {
     BASIC_INFO_CONFIG,
     CLOSING_DATE_OPTIONS,
     USE_TYPE_OPTIONS,
+    MAX_PROPERTY_PHOTOS,
+    MAX_PROPERTY_PHOTOS_MESSAGE,
 } from './properties.constants';
 
 
@@ -99,7 +101,8 @@ const createPropertyValidationSchema = z
             // Files — arrays of S3 URLs from upload middleware
             photos: z
                 .array(z.string())
-                .min(5, 'Minimum 5 high-res photos required'),
+                .min(5, 'Minimum 5 high-res photos required')
+                .max(MAX_PROPERTY_PHOTOS, MAX_PROPERTY_PHOTOS_MESSAGE),
 
             documents: z
                 .array(
@@ -170,7 +173,10 @@ const updatePropertyValidationSchema = z.object({
         hoaIncludes: z.string().optional(),
         titleCompany: z.string().optional(),
         closingDate: z.string().optional(),
-        photos: z.array(z.string()).optional(),
+        photos: z
+            .array(z.string())
+            .max(MAX_PROPERTY_PHOTOS, MAX_PROPERTY_PHOTOS_MESSAGE)
+            .optional(),
         documents: z
             .array(
                 z.object({

@@ -1,3 +1,11 @@
+// Listing photo limits; the website's listing form uses the same numbers.
+export const MIN_PROPERTY_PHOTOS = 5;
+export const MAX_PROPERTY_PHOTOS = 100;
+export const MAX_PROPERTY_PHOTOS_MESSAGE = `A listing can have at most ${MAX_PROPERTY_PHOTOS} photos`;
+export const MAX_PROPERTY_DOCUMENTS = 10;
+// Per file (photo or document), matching the website's 100 MB photo limit.
+export const MAX_PROPERTY_FILE_SIZE_MB = 100;
+
 export const PROPERTY_TYPES = [
     'Residential',
     'Multi-Family',

@@ -1,3 +1,4 @@
+import { greetingName } from '../../utils/greetingName';
 import fs from 'fs';
 import path from 'path';
 import config from '../../config';
@@ -183,7 +184,7 @@ const sendAdminContractEmail = async (
 
   const replacements: Record<string, string> = {
     title: 'Property Under Contract',
-    userName: admin.name?.trim() || 'Admin',
+    userName: greetingName(admin.name, 'Admin'),
     // NEW FLOW: wording for a property that was already Under Contract
     intro: unchanged
       ? 'A seller has submitted contract details for a property that was already Under Contract.'

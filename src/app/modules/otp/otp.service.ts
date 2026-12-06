@@ -1,3 +1,4 @@
+import { greetingName } from '../../utils/greetingName';
 import httpStatus from 'http-status';
 import AppError from '../../error/AppError';
 import jwt, { JwtPayload, Secret } from 'jsonwebtoken';
@@ -122,7 +123,7 @@ const resendOtp = async (email: string) => {
     fs
       .readFileSync(otpEmailPath, 'utf8')
       .replace('{{otp}}', otp)
-      .replace('{{fullName}}', user?.name)
+      .replace('{{fullName}}', greetingName(user?.name))
       .replace('{{email}}', user?.email)
       .replace('{{year}}', new Date().getFullYear().toString()),
   );

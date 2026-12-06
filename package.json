@@ -17,6 +17,8 @@
     "seed": "node -r ts-node/register/transpile-only src/seed.ts",
     "backfill:buyer-activity": "node -r ts-node/register/transpile-only src/scripts/backfillBuyerActivity.ts",
     "trim:property-addresses": "node -r ts-node/register/transpile-only src/scripts/trimPropertyAddresses.ts",
+    "recount:property-offers": "node -r ts-node/register/transpile-only src/scripts/recountPropertyOffers.ts",
+    "fix:offer-last-action-by": "node -r ts-node/register/transpile-only src/scripts/fixOfferLastActionBy.ts",
     "prepare": "husky"
   },
   "author": "Jafar Uddin Dipu",

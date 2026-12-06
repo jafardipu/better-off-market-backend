@@ -1,3 +1,4 @@
+import { greetingName } from '../../utils/greetingName';
 import { sendEmail } from "../../utils/mailSender";
 import { USER_ROLE } from "../user/user.constants";
 import { User } from "../user/user.models";
@@ -23,7 +24,7 @@ const contactUs = async (payload: IContactUs) => {
         'Received a support email from contact us section',
         fs
             .readFileSync(contactEmailPath, 'utf8')
-            .replace('{{userName}}', admin?.name)
+            .replace('{{userName}}', greetingName(admin?.name, 'Admin'))
             .replace('{{fullName}}', payload.name)
             .replace('{{email}}', payload?.email)
             .replace('{{subject}}', payload?.subject)

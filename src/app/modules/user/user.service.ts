@@ -163,6 +163,7 @@ const getListingAnalytics = async (sellerId: string, year?: string) => {
 
   const totalOffersReceived = await Offer.countDocuments({
     seller: sellerId,
+    status: { $ne: OFFER_STATUS.withdrawn },
     isDeleted: false,
   });
 

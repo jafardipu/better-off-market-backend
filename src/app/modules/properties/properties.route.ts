@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import multer, { memoryStorage } from 'multer';
+import propertyUploadFields from './properties.multer';
 import { propertyController } from './properties.controller';
 import validateRequest from '../../middleware/validateRequest';
 import { propertyValidation } from './properties.validation';
@@ -11,12 +11,6 @@ import processPropertyFiles from './properties.upload.middleware';
 import optionalAuth from '../../middleware/optionalAuth';
 
 const router = Router();
-const upload = multer({ storage: memoryStorage() });
-
-const propertyUploadFields = upload.fields([
-    { name: 'photos', maxCount: 50 },
-    { name: 'documents', maxCount: 10 },
-]);
 
 router.post(
     '/',

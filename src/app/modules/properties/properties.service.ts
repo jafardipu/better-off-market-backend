@@ -11,6 +11,7 @@ import {
 import { Property } from './properties.models';
 import { Types } from 'mongoose';
 import { FilterQuery, PipelineStage } from 'mongoose';
+import { notifySaversOfPriceChange } from './properties.priceAlert';
 import { notifyGetInTouchSubscribers, notifySubscribersOfPriceChange, propertyAddress, PropertySearchQuery, toArray } from './properties.utils';
 import { deleteRemovedPropertyFiles } from './properties.files';
 import { PropertyView } from '../PropertyView/PropertyView.model';
@@ -489,6 +490,18 @@ const updateProperty = async (
     ).catch((error) => {
       console.error('Failed to notify subscribers about price change:', error);
     });
+  }
+
+  // Users who saved the listing: email + in-app notification + push. Only while
+  // the listing (after this update) is publicly visible. Fire-and-forget: it
+  // logs its own errors and never fails or slows the seller's request.
+  if (
+    result &&
+    priceChanged &&
+    !result.isDeleted &&
+    (result.status === STATUS.active || result.status === STATUS.under_contact)
+  ) {
+    void notifySaversOfPriceChange(result, previousPrice);
   }
 
   return result;

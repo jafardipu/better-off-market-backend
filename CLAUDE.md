@@ -10,6 +10,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 
 | Task | Command | Notes |
 |---|---|---|
+| Install | `npm install` | Required first: `npx tsc`/`eslint` fall back to unrelated npx downloads when `node_modules` is missing |
 | Dev server | `npm run dev` | ts-node-dev with `--transpile-only`, so type errors do **not** stop it |
 | Type-check | `npx tsc --noEmit` | Currently fails on one existing error (`$expr` in `src/app/utils/defaultTask.ts`) |
 | Build | `npm run build` | `tsc` → `dist/`. Still emits despite the type error, but exits non-zero |
@@ -17,10 +18,12 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 | Seed | `npm run seed` | Runs `defaultTask()` and exits |
 | Buyer activity backfill | `npm run backfill:buyer-activity` | Safe to re-run (`$min` upserts only; never clears or moves a date later). `-- --dry-run` prints the per-field counts without writing. After a build: `node dist/scripts/backfillBuyerActivity.js` |
 | Trim property addresses | `npm run trim:property-addresses` | One-time cleanup (the schema now trims `streetAddress`/`state`/`city`/`zipCode`/`county`). Raw collection, so soft-deleted listings are included and `updatedAt` isn't touched; only strings with extra whitespace match, so it's safe to re-run. `-- --dry-run` prints the counts |
+| Recount property offers | `npm run recount:property-offers` | Recomputes the stored `Property.totalOffers` (offers not withdrawn and not deleted) for every listing, soft-deleted ones included; writes only drifted counts without touching `updatedAt`. Safe to re-run. `-- --dry-run` lists the changes |
+| Fix offer turn data | `npm run fix:offer-last-action-by` | Sets `lastActionBy` on open (pending/countered) offers to the latest `history[].madeBy`; conditional writes, safe to re-run, `updatedAt` untouched. `-- --dry-run` lists the offers |
 | Scaffold module | `npm run generate` | Interactive: asks for the parent path (`src/app/modules`) and the module name. The generated service imports `../../builder/QueryBuilder`; change it to `../../class/builder/QueryBuilder` |
 | Lint | `ESLINT_USE_FLAT_CONFIG=false npx eslint --ext .ts src` | `npm run lint:check` is broken: ESLint 8.57 prefers `eslint.config.mjs`, which imports packages that are not installed (`globals`, `typescript-eslint`). Forcing the legacy `.eslintrc` works; about 35 errors already exist |
 
-- There are no tests (`npm test` is a stub), and no git hooks are active.
+- There are no tests (`npm test` is a stub), so there is no single-test command. No git hooks are active: `prepare` runs `husky`, but the repo has no `.husky/` directory.
 - Prettier settings: single quotes, semicolons, `arrowParens: avoid`. `npm run prettier:check` actually rewrites files (`--write`).
 - `dist/` is committed and gets rebuilt with `src` changes. Regenerate it with `npm run build` and never edit it by hand. It also contains stale output from deleted modules.
 
@@ -60,7 +63,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 ### Multipart uploads
 Middleware order matters:
 
-1. `upload.fields(...)` (multer `memoryStorage`)
+1. `upload.fields(...)`: multer `memoryStorage`, except property create/update, which use `properties.multer.ts` (disk storage in the OS temp dir, streamed to S3 by `uploadToS3` via `file.path`, temp files deleted on response `close`). Listings allow 5–100 photos (`MAX_PROPERTY_PHOTOS`), 10 documents, 100 MB per file; the over-limit check runs before any S3 upload. The HTTP server's `requestTimeout` is 60 min for these uploads
 2. `parseData()`: the JSON payload arrives as a form field named `data` and replaces `req.body`
 3. A module upload middleware (`properties.upload.middleware.ts`, `offer.upload.middleware.ts`): pushes buffers to S3 via `utils/s3.ts` and writes the resulting **URLs** into `req.body`
 4. `validateRequest`: Zod sees URLs, not files
@@ -68,15 +71,16 @@ Middleware order matters:
 
 Further details:
 - Property photos are ordered by a `photoOrder` array of `{type:'url',url}` / `{type:'file',index}` entries. This array also decides which existing photos are kept; dropped ones are deleted from S3 (`properties.files.ts`).
+- Property documents: `documents[].name` is the public name buyers see. The `data` JSON may carry `documentNames` (by index of the kept-URL list `documents`) and `uploadedDocumentNames` (by index of the uploaded `documents` files); both optional, `""`/missing = stored name or original file name. `takeDocumentNames` (`properties.files.ts`) strips HTML, trims, caps at 100 chars (400 otherwise) and removes both keys from the body before any S3 upload. Kept documents keep their `_id`, size and URL.
 - S3 is an S3-compatible endpoint (`S3_API`). Public URLs are `${S3_BASE_URL}/${key}`.
 - `middleware/fileUpload.ts` (disk storage) is legacy.
 
 ### Core business flow
 - **Contracts / e-signing are OFF (attorney advice, possibly temporary).** The old code is commented out, not deleted, under the marker `// OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.`; its replacement sits next to it under `// NEW FLOW: …`. Restoring means uncommenting. Never delete the commented code, the `Agreement` model or its fields. `grep -rn "OLD FLOW" src` lists every switch-off point (accept flow in `offer.service.ts`, agreement route registration in `routes/index.ts`).
 - **Property status** (`STATUS` in `properties.constants.ts`): `Pending` on create → admin approves to `Active` (or `Rejected`) → `Under Contract` only when the seller submits contract details (`POST /property-contracts`) → `Sold`, set by the seller with `PATCH /properties/:id` while Under Contract. The constant key is spelled `STATUS.under_contact`.
-- **`PATCH /properties/:id` permissions** (`updateProperty`): role `user` may edit only their own listing (403 otherwise) and follows the seller status rules (no Under Contract here; Sold only from Under Contract). Admin roles (`admin`/`super_admin`/`sub_admin`) may edit any listing, e.g. with a plain JSON `{ status }`, but only Active → Under Contract, Under Contract → Active, Under Contract → Sold (same status or anything else is 400). An admin's Under Contract does **not** create a `PropertyContract` record. A status change is a conditional update on the old status (409 if it changed meanwhile). Status changes have no notifications; only a price change notifies subscribers.
+- **`PATCH /properties/:id` permissions** (`updateProperty`): role `user` may edit only their own listing (403 otherwise) and follows the seller status rules (no Under Contract here; Sold only from Under Contract). Admin roles (`admin`/`super_admin`/`sub_admin`) may edit any listing, e.g. with a plain JSON `{ status }`, but only Active → Under Contract, Under Contract → Active, Under Contract → Sold (same status or anything else is 400). An admin's Under Contract does **not** create a `PropertyContract` record. A status change is a conditional update on the old status (409 if it changed meanwhile). Status changes have no notifications; only a price change notifies: the area subscribers (`GetInTouch`, email) and every user who saved the listing (`Favorite`, not the seller, not blocked/deleted users; email + Notification + push via `properties.priceAlert.ts`, fire-and-forget, listing must be Active/Under Contract after the update). The change is detected by comparing the DB price with the new one, never from the client's `oldListingPrice`. A saver whose latest alert for that listing in the past hour had the same price is skipped (checked on `Notification.type = 'saved_property_price_change'` + `metadata`).
 - **Known gap:** the seller rules don't block Pending/Rejected → Active, so a seller can bypass approval through this endpoint.
-- **Offers:** status goes `pending` ↔ `countered`; the latest terms live in `currentTerms`. `accepted`, `rejected` and `withdrawn` are terminal (`CLOSED_OFFER_STATUSES`).
+- **Offers:** status goes `pending` ↔ `countered`; the latest terms live in `currentTerms`. Every action (counter/accept/reject/withdraw/edit/delete) gets the caller's side from `resolveOfferParty` (`offer.party.ts`): seller if the caller's id equals the offer's seller, else buyer if it equals the buyer, else 403. Never from the account role (one account buys and sells). Turn refusals are logged with `logTurnRefusal`. A counter is a conditional update on `status` + `lastActionBy` + `currentRound` (409 if it changed meanwhile). `accepted`, `rejected` and `withdrawn` are terminal (`CLOSED_OFFER_STATUSES`).
 - **Withdraw** (`PATCH /offers/:id/withdraw`): allowed on any open offer (`pending` or `countered`), but only by the party who made the latest terms (`lastActionBy`). So a seller withdraws their own counter and a buyer their offer or counter. It sets the offer and its last `history` entry to `withdrawn` (closing the negotiation; the buyer may make a new offer). It is a conditional update on `status` + `lastActionBy`, so 409 if the other party acted meanwhile. The other party gets a notification plus an "An offer was withdrawn" email.
 - **Accept (current flow):** `acceptOffer` only marks the offer accepted, then notifies the buyer ("Congratulations! You've Reached an Agreement!") and, when the buyer clicked Accept, the seller (link `?contractDetails=1` opens the contract-details pop-up). It does not touch the property status.
   - **Accept email:** on every accept, both buyer and seller also get a "Congratulations! You've Reached an Agreement on <street>, <city>" email.

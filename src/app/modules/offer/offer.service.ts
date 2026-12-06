@@ -3,6 +3,7 @@ import AppError from '../../error/AppError';
 import QueryBuilder from '../../class/builder/QueryBuilder';
 import { IDocument, IOfferTerms, OfferParty } from './offer.interface';
 import { OFFER_STATUS, CLOSED_OFFER_STATUSES } from './offer.constants';
+import { logTurnRefusal, resolveOfferParty } from './offer.party';
 import { Offer } from './offer.models';
 import { Property } from '../properties/properties.models';
 import { STATUS } from '../properties/properties.constants';
@@ -22,6 +23,16 @@ import { sendActivityEmail } from '../../utils/activityEmail';
 import config from '../../config';
 
 // Buyer submits the first offer on a property
+// Property.totalOffers counts the listing's offers that are not withdrawn
+// (rejected/accepted still count). createOffer increments it; withdrawOffer and
+// deleteOffer (of a not-yet-withdrawn offer) decrement it. To fix drifted data:
+// npm run recount:property-offers. The $gt guard keeps it from going negative.
+const decrementPropertyOfferCount = (propertyId: unknown) =>
+  Property.updateOne(
+    { _id: propertyId, totalOffers: { $gt: 0 } },
+    { $inc: { totalOffers: -1 } },
+  );
+
 const createOffer = async (
   buyerId: string,
   propertyId: string,
@@ -156,20 +167,11 @@ const counterOffer = async (
     );
   }
 
-  const isBuyer = offer.buyer._id.toString() === userId;
-  const isSeller = offer.seller._id.toString() === userId;
-
-  if (!isBuyer && !isSeller) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'You are not a party to this offer',
-    );
-  }
-
-  const actingAs: OfferParty = isBuyer ? 'buyer' : 'seller';
+  const actingAs: OfferParty = resolveOfferParty(offer, userId);
 
   // enforce turn-taking: you can't counter your own still-pending offer
   if (offer.lastActionBy === actingAs) {
+    logTurnRefusal('counter', offer, userId, actingAs);
     throw new AppError(
       httpStatus.BAD_REQUEST,
       'Waiting for the other party to respond before you can counter again',
@@ -178,8 +180,15 @@ const counterOffer = async (
 
   const nextRound = offer.currentRound + 1;
 
-  const result = await Offer.findByIdAndUpdate(
-    offerId,
+  // Conditional on the state checked above, so two counters sent at the same
+  // time (or a double-click) can't both apply.
+  const result = await Offer.findOneAndUpdate(
+    {
+      _id: offerId,
+      status: offer.status,
+      lastActionBy: offer.lastActionBy,
+      currentRound: offer.currentRound,
+    },
     {
       status: OFFER_STATUS.countered,
       currentRound: nextRound,
@@ -198,6 +207,12 @@ const counterOffer = async (
     { new: true, runValidators: true },
   );
 
+  if (!result) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      'This offer was just updated. Reload and try again.',
+    );
+  }
 
   const buyer = offer?.buyer as any;
   const seller = offer?.seller as any;
@@ -349,7 +364,7 @@ const updateOffer = async (
     throw new AppError(httpStatus.NOT_FOUND, 'Offer not found');
   }
 
-  if (offer.buyer.toString() !== userId) {
+  if (resolveOfferParty(offer, userId) !== 'buyer') {
     throw new AppError(
       httpStatus.FORBIDDEN,
       'Only the buyer who made this offer can edit it',
@@ -389,24 +404,21 @@ const deleteOffer = async (offerId: string, userId: string) => {
     throw new AppError(httpStatus.NOT_FOUND, 'Offer not found');
   }
 
-  const isParty =
-    offer.buyer.toString() === userId || offer.seller.toString() === userId;
-  if (!isParty) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'You are not a party to this offer',
-    );
-  }
+  resolveOfferParty(offer, userId);
 
-  const result = await Offer.findByIdAndUpdate(
-    offerId,
+  // Conditional on isDeleted so a repeated or concurrent delete can't decrement
+  // twice (Offer has no findOne hook, so findById above also finds deleted offers).
+  const previous = await Offer.findOneAndUpdate(
+    { _id: offerId, isDeleted: false },
     { isDeleted: true, status: OFFER_STATUS.withdrawn },
-    { new: true },
   );
 
-  await Property.findByIdAndUpdate(offer.property, { $inc: { totalOffers: -1 } });
+  // A withdrawn offer was already taken off the count by withdrawOffer.
+  if (previous && previous.status !== OFFER_STATUS.withdrawn) {
+    await decrementPropertyOfferCount(offer.property);
+  }
 
-  return result;
+  return Offer.findById(offerId);
 };
 
 
@@ -438,17 +450,11 @@ const acceptOffer = async (offerId: string, userId: string) => {
     //   { session },
     // )
 
-    const isBuyer = offer?.buyer?._id?.toString() === userId;
-    const isSeller = offer?.seller?._id?.toString() === userId;
-
-    if (!isBuyer && !isSeller) {
-      throw new AppError(httpStatus.FORBIDDEN, 'You are not a party to this offer');
-    }
-
-    const offerAcceptedBy: OfferParty = isBuyer ? 'buyer' : 'seller';
+    const offerAcceptedBy: OfferParty = resolveOfferParty(offer, userId);
 
     // you can only accept terms the OTHER party proposed
     if (offer.lastActionBy === offerAcceptedBy) {
+      logTurnRefusal('accept', offer, userId, offerAcceptedBy);
       throw new AppError(
         httpStatus.BAD_REQUEST,
         'You cannot accept your own offer — wait for the other party to respond',
@@ -539,29 +545,17 @@ const rejectOffer = async (offerId: string, userId: string) => {
   }
 
 
-  const isBuyer = offer.buyer._id.toString() === userId;
-  const isSeller = offer.seller._id.toString() === userId;
-
-  const offerRejectedBy =
-    offer?.buyer?._id?.toString() === userId ? 'buyer' : 'seller';
-
-
-  if (!isBuyer && !isSeller) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'You are not a party to this offer',
-    );
-  }
+  const actingAs: OfferParty = resolveOfferParty(offer, userId);
+  const offerRejectedBy = actingAs;
 
   if (CLOSED_OFFER_STATUSES.includes(offer.status)) {
     throw new AppError(httpStatus.BAD_REQUEST, 'This offer is already closed');
   }
 
-  const actingAs: OfferParty = isBuyer ? 'buyer' : 'seller';
-
   // you can only reject terms the OTHER party proposed —
   // rejecting your own pending offer is a withdrawal, not a rejection
   if (offer.lastActionBy === actingAs) {
+    logTurnRefusal('reject', offer, userId, actingAs);
     throw new AppError(
       httpStatus.BAD_REQUEST,
       'You cannot reject your own pending offer — withdraw it instead',
@@ -609,15 +603,7 @@ const withdrawOffer = async (offerId: string, userId: string) => {
   const seller = offer.seller as any;
   const property = offer.property as any;
 
-  const isBuyer = buyer?._id?.toString() === userId;
-  const isSeller = seller?._id?.toString() === userId;
-
-  if (!isBuyer && !isSeller) {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      'You are not a party to this offer',
-    );
-  }
+  const actingAs: OfferParty = resolveOfferParty(offer, userId);
 
   if (CLOSED_OFFER_STATUSES.includes(offer.status)) {
     throw new AppError(
@@ -626,10 +612,9 @@ const withdrawOffer = async (offerId: string, userId: string) => {
     );
   }
 
-  const actingAs: OfferParty = isBuyer ? 'buyer' : 'seller';
-
   // you can only withdraw terms YOU proposed
   if (offer.lastActionBy !== actingAs) {
+    logTurnRefusal('withdraw', offer, userId, actingAs);
     throw new AppError(
       httpStatus.BAD_REQUEST,
       'You can only withdraw your own offer',
@@ -661,6 +646,10 @@ const withdrawOffer = async (offerId: string, userId: string) => {
       'This offer was just updated by the other party. Reload and try again.',
     );
   }
+
+  // Withdrawn offers don't count toward the listing's totalOffers. The
+  // conditional update above succeeds only once, so this runs once per offer.
+  await decrementPropertyOfferCount(property._id);
 
   // ======= notify the other party =======
   const address = propertyAddress(

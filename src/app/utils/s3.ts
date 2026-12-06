@@ -14,6 +14,8 @@ import {
 
 } from '@aws-sdk/client-s3';
 
+import fs from 'fs';
+
 import httpStatus from 'http-status';
 
 import AppError from '../error/AppError';
@@ -40,7 +42,12 @@ export const uploadToS3 = async (
 
     Key: fileName,
 
-    Body: file.buffer,
+    // Memory-storage uploads carry a buffer; disk-storage ones (property files)
+    // carry a temp path, streamed so large files never sit in RAM. A stream
+    // needs ContentLength.
+    ...(file.buffer
+      ? { Body: file.buffer }
+      : { Body: fs.createReadStream(file.path), ContentLength: file.size }),
 
     ContentType: file.mimetype,
 

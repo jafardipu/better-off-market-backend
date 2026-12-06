@@ -1,3 +1,4 @@
+import { greetingName } from '../../utils/greetingName';
 import { Offer } from "../offer/offer.models";
 import { IAgreement, IAuthorizeSigner } from "./agreement.interface";
 import { Agreement } from "./agreement.model";
@@ -69,7 +70,7 @@ const sendCompletionEmailsToRecipients = async (
             sendEmail(
                 recipient.email,
                 subject,
-                html.replace('{{userName}}', escapeHtml(recipient.name || 'there')),
+                html.replace('{{userName}}', escapeHtml(greetingName(recipient.name))),
             ),
         ),
     );
@@ -172,7 +173,7 @@ export const addSellerAuthorizedSigner = async (offerId: string, payload: IAutho
             'You have been added as an authorized signer for a property agreement',
             fs
                 .readFileSync(contactEmailPath, 'utf8')
-                .replace('{{userName}}', signer.name)
+                .replace('{{userName}}', greetingName(signer.name))
                 .replace('{{name}}', seller?.name)
                 .replace('{{propertyAddress}}', propertyAddress(property?.streetAddress, property?.city, property?.state, property?.zipCode))
                 .replace('{{name}}', seller?.name)
@@ -235,7 +236,7 @@ export const addBuyerAuthorizedSigner = async (offerId: string, payload: IAuthor
             'You have been added as an authorized signer for a property agreement',
             fs
                 .readFileSync(contactEmailPath, 'utf8')
-                .replace('{{userName}}', signer.name)
+                .replace('{{userName}}', greetingName(signer.name))
                 .replace('{{name}}', buyer?.name)
                 .replace(
                     '{{propertyAddress}}',

@@ -1,3 +1,4 @@
+import { greetingName } from '../../utils/greetingName';
 import fs from 'fs';
 import path from 'path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -297,13 +298,17 @@ export const buildBuyerAgreementNotification = (
 
 // Sent to the seller only when the BUYER clicked Accept. When the seller
 // clicks Accept, the website shows the contract-details pop-up on screen.
+// Always a counter offer: offers are created only by buyers, and a buyer can
+// accept only terms the seller made (lastActionBy === 'seller'), i.e. a counter.
+// The link opens the contract-details pop-up, which is how the seller marks the
+// listing Under Contract.
 export const buildSellerContractDetailsNotification = (
     offerId: string,
     property: TAcceptedOfferProperty,
 ) => ({
-    message: `Congratulations! The buyer accepted the offer on ${joinPresent([property?.streetAddress, property?.city], ', ')}`,
+    message: `Congratulations! The buyer accepted your counter offer on ${formatAcceptedOfferAddress(property)}`,
     description:
-        'Please submit the contract details for this property and confirm how the buyer first contacted you.',
+        'After the purchase agreement is executed, please be sure to mark the listing as Under Contract.',
     link: `/user/offers-received/${offerId}?contractDetails=1`,
 });
 
@@ -486,7 +491,7 @@ export const buildOfferAcceptedEmail = ({
     const title = "Congratulations! You've Reached an Agreement!";
     const replacements: Record<string, string> = {
         title: escapeHtml(title),
-        userName: escapeHtml(recipient?.name?.trim() || 'there'),
+        userName: escapeHtml(greetingName(recipient?.name)),
         introHtml: renderParagraphs(intro),
         dealRows: renderRows(dealRows.filter(([, value]) => hasValue(value))),
         termsRows: renderRows(buildAcceptedTermsRows(terms ?? {}, property)),

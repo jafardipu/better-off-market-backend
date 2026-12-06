@@ -6,9 +6,15 @@ import AppError from '../../error/AppError';
 import { Property } from './properties.models';
 import { IDocument } from './properties.interface';
 import {
+    MAX_PROPERTY_PHOTOS,
+    MAX_PROPERTY_PHOTOS_MESSAGE,
+} from './properties.constants';
+import {
     isUrlList,
+    DocumentNames,
     resolveKeptDocuments,
     resolvePhotoOrder,
+    takeDocumentNames,
     urlsRemovedFrom,
 } from './properties.files';
 
@@ -48,7 +54,11 @@ const uploadPhotos = async (files: Express.Multer.File[]): Promise<string[]> => 
     );
 };
 
-const uploadDocuments = async (files: Express.Multer.File[]): Promise<IDocument[]> => {
+// names[i] is the seller's public name for files[i]; else the original file name.
+const uploadDocuments = async (
+    files: Express.Multer.File[],
+    names?: DocumentNames['uploaded'],
+): Promise<IDocument[]> => {
     return Promise.all(
         files.map(async (file, index) => {
             const url = await uploadToS3({
@@ -61,7 +71,7 @@ const uploadDocuments = async (files: Express.Multer.File[]): Promise<IDocument[
             }
 
             return {
-                name: file.originalname,
+                name: names?.[index] || file.originalname,
                 size: formatFileSize(file.size),
                 updated: new Date().toISOString(),
                 url,
@@ -93,17 +103,18 @@ const applyDocuments = async (
     documentFiles: Express.Multer.File[],
     existingDocuments: IDocument[] | undefined,
     isUpdate: boolean,
+    names: DocumentNames,
 ) => {
     const uploadedDocuments = documentFiles.length
-        ? await uploadDocuments(documentFiles)
+        ? await uploadDocuments(documentFiles, names.uploaded)
         : [];
     const currentDocuments = req.body.documents;
 
     if (isUrlList(currentDocuments)) {
         const keptDocuments = isUpdate
-            ? resolveKeptDocuments(currentDocuments, existingDocuments ?? [])
+            ? resolveKeptDocuments(currentDocuments, existingDocuments ?? [], names.existing)
             : currentDocuments.length
-                ? resolveKeptDocuments(currentDocuments, [])
+                ? resolveKeptDocuments(currentDocuments, [], names.existing)
                 : [];
 
         req.body.documents = [...keptDocuments, ...uploadedDocuments];
@@ -141,6 +152,21 @@ const processPropertyFiles = catchAsync(
             'photoOrder',
         );
 
+        // Checked before anything goes to S3, so a rejected request leaves no
+        // orphaned uploads. photoOrder holds the full final list (kept URLs +
+        // new files); resolvePhotoOrder and Zod check it again afterwards.
+        if (
+            hasPhotoOrder &&
+            Array.isArray(req.body.photoOrder) &&
+            req.body.photoOrder.length > MAX_PROPERTY_PHOTOS
+        ) {
+            throw new AppError(httpStatus.BAD_REQUEST, MAX_PROPERTY_PHOTOS_MESSAGE);
+        }
+
+        // Public document names: validated (and removed from the body) before
+        // anything goes to S3.
+        const documentNames = takeDocumentNames(req.body);
+
         if (hasPhotoOrder) {
             const propertyId = req.params?.id;
             let existingPhotos: string[] | undefined;
@@ -169,6 +195,7 @@ const processPropertyFiles = catchAsync(
                 documentFiles,
                 existingDocuments,
                 Boolean(propertyId),
+                documentNames,
             );
 
             res.locals.removedPropertyFileUrls = [
@@ -211,26 +238,16 @@ const processPropertyFiles = catchAsync(
                 documentFiles,
                 existingDocuments,
                 Boolean(propertyId),
+                documentNames,
             );
             next();
             return;
         }
 
         if (documentFiles.length) {
-            req.body.documents = await Promise.all(
-                documentFiles.map(async (file) => {
-                    const url = await uploadToS3({
-                        file,
-                        fileName: `documents/property/${Date.now()}-${sanitizeFileName(file.originalname)}`,
-                    });
-
-                    return {
-                        name: file.originalname,
-                        size: formatFileSize(file.size),
-                        updated: new Date().toISOString(),
-                        url,
-                    };
-                }),
+            req.body.documents = await uploadDocuments(
+                documentFiles,
+                documentNames.uploaded,
             );
         }
 
