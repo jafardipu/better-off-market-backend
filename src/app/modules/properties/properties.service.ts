@@ -12,7 +12,8 @@ import { Property } from './properties.models';
 import { Types } from 'mongoose';
 import { FilterQuery, PipelineStage } from 'mongoose';
 import { notifySaversOfPriceChange } from './properties.priceAlert';
-import { notifyGetInTouchSubscribers, notifySubscribersOfPriceChange, propertyAddress, PropertySearchQuery, toArray } from './properties.utils';
+import { notifySubscribersOfNewListing } from './properties.listingAlert';
+import { notifySubscribersOfPriceChange, propertyAddress, PropertySearchQuery, toArray } from './properties.utils';
 import { deleteRemovedPropertyFiles } from './properties.files';
 import { PropertyView } from '../PropertyView/PropertyView.model';
 import { OpenHouseRsvp } from '../OpenHouseRsvp/OpenHouseRsvp.model';
@@ -32,6 +33,10 @@ import { recordBuyerActivity } from '../buyerActivity/buyerActivity.utils';
 
 
 const createProperty = async (payload: IProperty) => {
+  // Deletion state is never taken from the request.
+  delete (payload as Partial<IProperty>).isDeleted;
+  delete (payload as Partial<IProperty>).deletedAt;
+  delete (payload as Partial<IProperty>).deletedBy;
   const result = await Property.create(payload);
   if (!result) {
     throw new AppError(httpStatus.BAD_REQUEST, 'Property creation failed');
@@ -84,8 +89,25 @@ const getAllProperties = async (query: Record<string, unknown>) => {
   return { data, meta };
 };
 
+export const DELETED_TAB = 'Deleted';
+
 const getAllPropertiesForDashboard = async (query: Record<string, unknown>) => {
-  const propertyQuery = new QueryBuilder(Property.find().populate('seller'), query)
+  // "Deleted" tab: soft-deleted listings of any status. The explicit isDeleted
+  // in each filter also makes meta.total right (countTotal uses
+  // countDocuments, which the soft-delete hooks don't cover).
+  const deletedTab = query.status === DELETED_TAB;
+  const listQuery = { ...query };
+  let baseQuery;
+  if (deletedTab) {
+    delete listQuery.status;
+    // Newest deletions first; old records without deletedAt sort by updatedAt.
+    if (!listQuery.sort) listQuery.sort = '-deletedAt,-updatedAt';
+    baseQuery = Property.find({ isDeleted: true }).setOptions({ includeDeleted: true });
+  } else {
+    baseQuery = Property.find({ isDeleted: false });
+  }
+
+  const propertyQuery = new QueryBuilder(baseQuery.populate('seller'), listQuery)
     .search(propertySearchableFields)
     .filter()
     .paginate()
@@ -94,6 +116,8 @@ const getAllPropertiesForDashboard = async (query: Record<string, unknown>) => {
 
   const data = await propertyQuery.modelQuery;
   const meta = await propertyQuery.countTotal();
+
+  const deletedCount = await Property.countDocuments({ isDeleted: true });
 
   const counts: { _id: string; count: number }[] = await Property.aggregate([
     { $match: { isDeleted: false } },
@@ -114,6 +138,8 @@ const getAllPropertiesForDashboard = async (query: Record<string, unknown>) => {
 
     statusCounts[label] = countMap[label] || 0;
   }
+  // Shown on every tab; the per-status counts above stay non-deleted only.
+  statusCounts[DELETED_TAB] = deletedCount;
 
   return { data, meta, statusCounts };
 };
@@ -299,8 +325,12 @@ const getMyListingProperties = async (
   return { data, meta, statusCounts };
 };
 
-const getPropertyById = async (id: string) => {
-  const result = await Property.findById(id).populate('seller');
+// Admin roles also see deleted listings; everyone else (guests, users) gets
+// 404 for them, as before.
+const getPropertyById = async (id: string, viewerRole?: string) => {
+  const result = await Property.findById(id)
+    .setOptions({ includeDeleted: ADMIN_ROLES.includes(viewerRole ?? '') })
+    .populate('seller');
   if (!result) {
     throw new AppError(httpStatus.NOT_FOUND, 'Property not found');
   }
@@ -415,6 +445,22 @@ const ADMIN_ROLES: string[] = [
   USER_ROLE.sub_admin,
 ];
 
+// Fields PATCH /properties/:id never writes from the request body.
+const PROTECTED_PROPERTY_FIELDS = [
+  '_id',
+  'seller',
+  'approvedDate',
+  'isDeleted',
+  'deletedAt',
+  'deletedBy',
+  'totalViews',
+  'totalSaved',
+  'totalOffers',
+  'totalRsvp',
+  'createdAt',
+  'updatedAt',
+] as const;
+
 const updateProperty = async (
   id: string,
   payload: Partial<IProperty>,
@@ -427,7 +473,27 @@ const updateProperty = async (
     throw new AppError(httpStatus.NOT_FOUND, 'Property not found');
   }
 
-  if (ADMIN_ROLES.includes(actor.role ?? '')) {
+  // No edit may change ownership, approval or the server-kept counters,
+  // whoever sends it (these used to pass straight through to the update).
+  for (const field of PROTECTED_PROPERTY_FIELDS) {
+    delete (payload as Record<string, unknown>)[field];
+  }
+
+  const isAdmin = ADMIN_ROLES.includes(actor.role ?? '');
+  // Admins use this endpoint two ways: the dashboard's status action sends
+  // ONLY { status } (admin status rules apply); the dashboard's Edit listing
+  // form sends the full listing, where status is ignored so an edit never
+  // changes it (the form echoes the current status back).
+  const isAdminStatusChange =
+    isAdmin &&
+    typeof payload.status === 'string' &&
+    Object.keys(payload).every((key) => key === 'status');
+
+  if (isAdmin && !isAdminStatusChange) {
+    delete payload.status;
+  }
+
+  if (isAdmin) {
     assertAdminStatusChangeAllowed(existing.status, payload.status);
   } else {
     if (existing.seller?.toString() !== actor.userId) {
@@ -458,6 +524,12 @@ const updateProperty = async (
 
   if (priceReduced) {
     payload.priceDroppedAt = new Date();
+    // The dashboard's Edit listing form doesn't send oldListingPrice (the
+    // seller's price dialog does); record it so the drop shows on
+    // /properties/price-dropped like a dialog price drop.
+    if (isAdmin && payload.oldListingPrice === undefined) {
+      payload.oldListingPrice = Number(previousPrice);
+    }
   }
 
   // A status change only applies if nobody else changed the status since it
@@ -525,9 +597,10 @@ const deleteProperty = async (
     );
   }
 
+  // Status is kept: the dashboard's Deleted tab shows it as "Last status".
   const result = await Property.findByIdAndUpdate(
     id,
-    { isDeleted: true },
+    { isDeleted: true, deletedAt: new Date(), deletedBy: isAdmin ? 'admin' : 'seller' },
     { new: true },
   );
 
@@ -590,9 +663,9 @@ const approveProperty = async (id: string) => {
     actionLabel: 'View Listing',
   });
 
-  void notifyGetInTouchSubscribers(result, seller?.name ?? 'Seller').catch((error) => {
-    console.error('Failed to notify GetInTouch subscribers about approved property:', error);
-  });
+  // "New Property Matches Your Preferences" to matching area subscribers.
+  // Fire-and-forget; logs its own errors.
+  void notifySubscribersOfNewListing(result);
 
   return result;
 }

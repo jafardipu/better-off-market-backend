@@ -139,6 +139,19 @@ const userSchema: Schema<IUser> = new Schema(
   },
   {
     timestamps: true,
+    // Never send the password hash or the current verification OTP in a JSON
+    // response (they used to leak wherever a user was populated, e.g. the
+    // seller on the public GET /properties/:id). Only affects serialization:
+    // code that reads doc.password / doc.verification.otp is unchanged.
+    toJSON: {
+      transform: (_doc, ret: Record<string, any>) => {
+        delete ret.password;
+        if (ret.verification && typeof ret.verification === 'object') {
+          delete ret.verification.otp;
+        }
+        return ret;
+      },
+    },
   },
 );
 

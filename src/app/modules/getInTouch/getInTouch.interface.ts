@@ -4,6 +4,8 @@ export interface IGetInTouch {
     counties: string[];
     propertyTypes: string[];
     email: string;
+    firstName?: string;
+    manageToken?: string;
     isDeleted: boolean;
 }
 

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>You're Subscribed to BetterOffMarket Property Alerts!</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        background: #f9feff;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      .container {
+        width: 100%;
+        max-width: 600px;
+        margin: 0 auto;
+      }
+      .card {
+        background: #fff;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+      }
+      .header {
+        background: #00214c;
+        padding: 20px;
+        text-align: center;
+        color: #fff;
+        font-size: 20px;
+        font-weight: 700;
+      }
+      .content {
+        padding: 24px;
+        color: #334236;
+        font-size: 16px;
+        line-height: 1.5;
+      }
+      .field-table {
+        width: 100%;
+        margin: 8px 0 20px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #ebf4ff;
+      }
+      .field-table td {
+        padding: 12px 16px;
+        font-size: 14px;
+        border-bottom: 1px solid #e2eef5;
+        vertical-align: top;
+      }
+      .field-table tr:last-child td {
+        border-bottom: none;
+      }
+      .field-label {
+        color: #00214c;
+        font-weight: 700;
+        width: 30%;
+      }
+      .field-value {
+        color: #334236;
+        word-break: break-word;
+      }
+      /* Phones: less outer padding, and each label sits above its value so the
+         value gets the full width instead of a narrow right-hand column. */
+      @media only screen and (max-width: 480px) {
+        .outer {
+          padding: 12px 8px !important;
+        }
+        .content {
+          padding: 20px 16px !important;
+        }
+        .field-table td {
+          display: block;
+          width: auto !important;
+        }
+        .field-table td.field-label {
+          padding-bottom: 2px;
+          border-bottom: none;
+        }
+        .field-table td.field-value {
+          padding-top: 0;
+        }
+        .btn {
+          display: block !important;
+          width: auto !important;
+        }
+      }
+      .btn {
+        display: inline-block;
+        text-decoration: none;
+        padding: 12px 20px;
+        border-radius: 8px;
+        background: #41839e;
+        color: #fff !important;
+        font-weight: 600;
+        text-align: center;
+      }
+      .footer {
+        font-size: 12px;
+        color: #8b8b8b;
+        text-align: center;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+      <tr>
+        <td align="center" class="outer" style="padding: 20px">
+          <table class="container" role="presentation">
+            <tr>
+              <td>
+                <div class="card">
+                  <div class="header">You're Subscribed to Property Alerts!</div>
+                  <div class="content">
+                    <p>{{greeting}}</p>
+                    <p>You're all set! You have successfully subscribed to receive property notifications from BetterOffMarket.</p>
+
+                    <p><strong>Your Subscription Preferences:</strong></p>
+                    <table class="field-table" role="presentation">
+                      <tr>
+                        <td class="field-label">Counties</td>
+                        <td class="field-value">{{counties}}</td>
+                      </tr>
+                      <tr>
+                        <td class="field-label">Property Types</td>
+                        <td class="field-value">{{propertyTypes}}</td>
+                      </tr>
+                    </table>
+
+                    <p>Whenever a new property matching your criteria is listed on BetterOffMarket, we'll send you an email so you can be among the first to know about new opportunities.</p>
+                    <p>You can update your subscription preferences or unsubscribe at any time using the link below.</p>
+
+                    <p style="text-align: center; margin: 24px 0;">
+                      <a href="{{manageUrl}}" target="_blank" class="btn">Manage My Preferences</a>
+                    </p>
+
+                    <p>Thanks for being part of BetterOffMarket!</p>
+                    <p><em>Better Connections. Better Opportunities. BetterOffMarket.</em></p>
+                  </div>
+                  <div class="footer">
+                    &copy; {{year}} BetterOffMarket. All rights reserved.
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

@@ -104,6 +104,8 @@ export interface IProperty {
 
     approvedDate?: Date;
     isDeleted: boolean;
+    deletedAt?: Date | null;
+    deletedBy?: 'seller' | 'admin' | null;
 }
 
 export interface PropertyModel extends Model<IProperty> {

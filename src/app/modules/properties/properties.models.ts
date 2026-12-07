@@ -203,6 +203,10 @@ const propertySchema: Schema<IProperty> = new Schema(
       type: Boolean,
       default: false,
     },
+    // Set by deleteProperty; status is left as it was ("Last status" on the
+    // dashboard's Deleted tab). Older deleted listings have null here.
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: String, enum: ['seller', 'admin', null], default: null },
   },
   {
     timestamps: true,
@@ -222,17 +226,30 @@ propertySchema.statics.GetPropertiesBySeller = async function (
   return await Property.find({ seller: sellerId });
 };
 
+// Soft delete: every query hides deleted listings unless it opts out with the
+// custom option `includeDeleted` (admin views only):
+//   Property.find(...).setOptions({ includeDeleted: true })
+//   Property.aggregate(...).option({ includeDeleted: true } as any)
+// The option is removed before the query runs, so it never reaches MongoDB.
+// Note: countDocuments is not hooked (see QueryBuilder.countTotal callers).
+const takeIncludeDeleted = (options: Record<string, unknown> | undefined) => {
+  if (!options?.includeDeleted) return false;
+  delete options.includeDeleted;
+  return true;
+};
+
 propertySchema.pre('find', function (next) {
-  this.where({ isDeleted: false });
+  if (!takeIncludeDeleted(this.getOptions())) this.where({ isDeleted: false });
   next();
 });
 
 propertySchema.pre('findOne', function (next) {
-  this.where({ isDeleted: false });
+  if (!takeIncludeDeleted(this.getOptions())) this.where({ isDeleted: false });
   next();
 });
 
 propertySchema.pre('aggregate', function (next) {
+  if (takeIncludeDeleted(this.options as Record<string, unknown>)) return next();
   const pipeline = this.pipeline();
   const firstStageIsGeoNear =
     pipeline.length > 0 && Object.prototype.hasOwnProperty.call(pipeline[0], '$geoNear');

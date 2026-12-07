@@ -91,7 +91,8 @@ const getMyListingProperties = catchAsync(async (req: Request, res: Response) =>
 });
 
 const getPropertyById = catchAsync(async (req: Request, res: Response) => {
-  const result = await propertyService.getPropertyById(req.params.id);
+  // optionalAuth: admins also get deleted listings; guests/users don't.
+  const result = await propertyService.getPropertyById(req.params.id, req.user?.role);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

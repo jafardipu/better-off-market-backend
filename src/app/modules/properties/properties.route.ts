@@ -45,7 +45,8 @@ router.get(
     propertyController.getPropertyOpenHouseRsvps,
 );
 
-router.get('/:id', propertyController.getPropertyById);
+// Public. With an admin token, deleted listings are returned too.
+router.get('/:id', optionalAuth(), propertyController.getPropertyById);
 
 // Sellers edit their own listing; admin roles may change any listing's status
 // with a plain JSON body ({ status }), multipart is optional.
