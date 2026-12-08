@@ -66,9 +66,8 @@ export const buildConfirmationEmail = (subscription: {
     propertyTypes?: string[];
     manageToken: string;
 }) => {
-    const firstName = String(subscription.firstName ?? '').trim();
+    // No greeting line (client request): the email opens with "You're all set!".
     const replacements: Record<string, string> = {
-        greeting: escapeHtml(firstName ? `Hi ${firstName},` : 'Hi there,'),
         counties: escapeHtml((subscription.counties ?? []).join(', ')),
         propertyTypes: escapeHtml((subscription.propertyTypes ?? []).join(', ')),
         manageUrl: escapeHtml(manageUrl(subscription.manageToken)),

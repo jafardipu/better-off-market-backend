@@ -94,7 +94,6 @@ export const notifyGetInTouchSubscribers = async (
         extraFields: fieldRow('Buyer Name', 'Not applicable'),
     };
     const replacements: Record<string, string> = {
-        userName: escapeHtml('there'),
         heading: escapeHtml(emailNotice.heading),
         intro: escapeHtml(emailNotice.intro),
         propertyAddress: escapeHtml(propertyAddress(

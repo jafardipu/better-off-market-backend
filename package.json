@@ -19,6 +19,7 @@
     "trim:property-addresses": "node -r ts-node/register/transpile-only src/scripts/trimPropertyAddresses.ts",
     "recount:property-offers": "node -r ts-node/register/transpile-only src/scripts/recountPropertyOffers.ts",
     "fix:offer-last-action-by": "node -r ts-node/register/transpile-only src/scripts/fixOfferLastActionBy.ts",
+    "clean:street-addresses": "node -r ts-node/register/transpile-only src/scripts/cleanStreetAddresses.ts",
     "prepare": "husky"
   },
   "author": "Jafar Uddin Dipu",

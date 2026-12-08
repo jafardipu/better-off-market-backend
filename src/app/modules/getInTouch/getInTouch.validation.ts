@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
+// Optional: the website no longer asks for it (older subscribers may have one).
 const firstName = z
-    .string({ required_error: 'First name is required', invalid_type_error: 'First name must be text' })
+    .string({ invalid_type_error: 'First name must be text' })
     .trim()
-    .min(1, 'First name is required')
-    .max(50, 'First name must be 50 characters or fewer');
+    .max(50, 'First name must be 50 characters or fewer')
+    .optional();
 const counties = z
     .array(z.string(), { required_error: 'Please select at least one county' })
     .min(1, 'Please select at least one county');

@@ -17,7 +17,8 @@ const cleanList = (values: unknown): string[] =>
     ? [...new Set(values.map((value) => String(value ?? '').trim()).filter(Boolean))]
     : [];
 
-type Preferences = { firstName: string; counties: string[]; propertyTypes: string[] };
+// firstName only when one is sent: leaving it out keeps a stored name.
+type Preferences = { firstName?: string; counties: string[]; propertyTypes: string[] };
 
 // Same rules as the Zod schemas (which only validate, never transform).
 const cleanPreferences = (payload: Partial<IGetInTouch>): Preferences => {
@@ -25,9 +26,6 @@ const cleanPreferences = (payload: Partial<IGetInTouch>): Preferences => {
   const counties = cleanList(payload.counties);
   const propertyTypes = cleanList(payload.propertyTypes);
 
-  if (!firstName) {
-    throw new AppError(httpStatus.BAD_REQUEST, 'First name is required');
-  }
   if (firstName.length > 50) {
     throw new AppError(httpStatus.BAD_REQUEST, 'First name must be 50 characters or fewer');
   }
@@ -37,7 +35,7 @@ const cleanPreferences = (payload: Partial<IGetInTouch>): Preferences => {
   if (!propertyTypes.length) {
     throw new AppError(httpStatus.BAD_REQUEST, 'Please select at least one property type');
   }
-  return { firstName, counties, propertyTypes };
+  return { ...(firstName ? { firstName } : {}), counties, propertyTypes };
 };
 
 // Public "notify me about new listings" form. Subscribing again with the same

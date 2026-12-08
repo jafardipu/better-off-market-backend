@@ -4,6 +4,17 @@ import { Offer } from '../offer/offer.models';
 import { BuyerActivity } from './buyerActivity.models';
 import { BUYER_ACTIVITY_FIELDS } from './buyerActivity.constants';
 import { TBuyerActivityField } from './buyerActivity.interface';
+import { User } from '../user/user.models';
+import { USER_ROLE } from '../user/user.constants';
+
+// Only a real buyer account gets activity: an existing, not deleted user with
+// the regular `user` role. Admin accounts aren't buyers, and a token for a user
+// id that isn't in this database (removed account, or a token from another
+// environment signed with the same secret) must not create orphan rows.
+// The backfill script applies the same rule (isTrackableBuyer below).
+export const isTrackableBuyer = (
+  user: { role?: unknown; isDeleted?: unknown } | null | undefined,
+) => Boolean(user && user.isDeleted !== true && user.role === USER_ROLE.user);
 
 // Accepts a string or an ObjectId; returns the 24-hex id, or null.
 const toIdString = (value: unknown): string | null => {
@@ -50,6 +61,11 @@ export const recordBuyerActivity = async (
       sellerId = toIdString(property.seller);
     }
     if (sellerId === buyerId) return;
+
+    // findById: the User model has no findOne hook, so deleted users are
+    // returned too and checked here.
+    const buyer = await User.findById(buyerId).select('_id role isDeleted').lean();
+    if (!isTrackableBuyer(buyer)) return;
 
     const at =
       options.at instanceof Date && !Number.isNaN(options.at.getTime())

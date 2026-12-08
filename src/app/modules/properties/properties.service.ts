@@ -12,6 +12,7 @@ import { Property } from './properties.models';
 import { Types } from 'mongoose';
 import { FilterQuery, PipelineStage } from 'mongoose';
 import { notifySaversOfPriceChange } from './properties.priceAlert';
+import { STREET_ADDRESS_ONLY_MESSAGE, streetHasCityStateZip } from './properties.address';
 import { notifySubscribersOfNewListing } from './properties.listingAlert';
 import { notifySubscribersOfPriceChange, propertyAddress, PropertySearchQuery, toArray } from './properties.utils';
 import { deleteRemovedPropertyFiles } from './properties.files';
@@ -32,11 +33,23 @@ import { recordBuyerActivity } from '../buyerActivity/buyerActivity.utils';
 
 
 
+// The street field must not also hold the city/state/ZIP/country (same rule
+// as the website form; see properties.address.ts).
+const assertStreetOnly = (
+  streetAddress: unknown,
+  parts: { city?: string | null; state?: string | null; zipCode?: string | null },
+) => {
+  if (typeof streetAddress === 'string' && streetHasCityStateZip(streetAddress, parts)) {
+    throw new AppError(httpStatus.BAD_REQUEST, STREET_ADDRESS_ONLY_MESSAGE);
+  }
+};
+
 const createProperty = async (payload: IProperty) => {
   // Deletion state is never taken from the request.
   delete (payload as Partial<IProperty>).isDeleted;
   delete (payload as Partial<IProperty>).deletedAt;
   delete (payload as Partial<IProperty>).deletedBy;
+  assertStreetOnly(payload.streetAddress, payload);
   const result = await Property.create(payload);
   if (!result) {
     throw new AppError(httpStatus.BAD_REQUEST, 'Property creation failed');
@@ -503,6 +516,16 @@ const updateProperty = async (
       );
     }
     assertSellerStatusChangeAllowed(existing.status, payload.status);
+  }
+
+  // Only when the street is being saved; parts not in the request come from
+  // the stored listing.
+  if (payload.streetAddress !== undefined) {
+    assertStreetOnly(payload.streetAddress, {
+      city: payload.city ?? existing.city,
+      state: payload.state ?? existing.state,
+      zipCode: payload.zipCode ?? existing.zipCode,
+    });
   }
 
   const statusChanging =

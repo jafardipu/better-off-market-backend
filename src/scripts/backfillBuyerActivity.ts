@@ -39,6 +39,8 @@ import { OpenHouseRsvp } from '../app/modules/OpenHouseRsvp/OpenHouseRsvp.model'
 import { Offer } from '../app/modules/offer/offer.models';
 import { Message } from '../app/modules/message/message.model';
 import { Property } from '../app/modules/properties/properties.models';
+import { User } from '../app/modules/user/user.models';
+import { isTrackableBuyer } from '../app/modules/buyerActivity/buyerActivity.utils';
 
 // Same DNS servers as src/server.ts, so mongodb+srv URLs resolve the same way.
 dns.setServers(['8.8.8.8', '1.1.1.1']);
@@ -385,9 +387,20 @@ const run = async () => {
     }
   }
 
+  // Same rule as live tracking (isTrackableBuyer): only existing, not deleted
+  // users with the regular `user` role get activity. Raw driver, so deleted
+  // users are returned and then excluded by the rule.
+  const buyerIds = [...new Map([...pairs.values()].map(p => [String(p.buyer), p.buyer])).values()];
+  const buyerDocs = await User.collection
+    .find({ _id: { $in: buyerIds } }, { projection: { role: 1, isDeleted: 1 } })
+    .toArray();
+  const trackable = new Set(buyerDocs.filter(doc => isTrackableBuyer({ role: doc.role, isDeleted: doc.isDeleted })).map(doc => String(doc._id)));
+  const skippedBuyers = buyerIds.filter(id => !trackable.has(String(id))).length;
+  console.log(`Buyers skipped (no account, deleted, or not a regular user): ${skippedBuyers}`);
+
   // One upsert per buyer + property. $min only ever moves dates earlier.
   // createdAt/updatedAt are widened to cover the backfilled activity.
-  const ops = [...pairs.values()].map(pair => ({
+  const ops = [...pairs.values()].filter(pair => trackable.has(String(pair.buyer))).map(pair => ({
     updateOne: {
       filter: { buyer: pair.buyer, property: pair.property },
       update: {

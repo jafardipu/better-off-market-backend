@@ -131,6 +131,9 @@ const getAllBuyerActivities = async (query: Record<string, unknown>) => {
         ...Object.fromEntries(
           BUYER_ACTIVITY_FIELDS.map(field => [field, orNull(`$${field}`)]),
         ),
+        // The stored id, so the dashboard can show it when `buyer` is null
+        // (no users document for it).
+        buyerId: '$buyer',
         buyer: objectOrNull('$buyerDoc._id', {
           _id: '$buyerDoc._id',
           name: orNull('$buyerDoc.name'),
