@@ -12,7 +12,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 |---|---|---|
 | Install | `npm install` | Required first: `npx tsc`/`eslint` fall back to unrelated npx downloads when `node_modules` is missing |
 | Dev server | `npm run dev` | ts-node-dev with `--transpile-only`, so type errors do **not** stop it. Crashes at boot on Node 26 (seen locally): `jsonwebtoken` → `jwa` → `buffer-equal-constant-time` uses the removed `SlowBuffer`; use Node 22 LTS |
-| Type-check | `npx tsc --noEmit` | Currently fails on one existing error (`$expr` in `src/app/utils/defaultTask.ts`) |
+| Type-check | `npx tsc --noEmit` | Currently fails on one existing error (`$expr` in `src/app/utils/defaultTask.ts`), plus a missing-module error for `firebase.json` when that gitignored file isn't present |
 | Build | `npm run build` | `tsc` → `dist/`. Still emits despite the type error, but exits non-zero |
 | Run build | `npm run start:prod` | `node dist/server.js`. `npm start` is only `tsc --watch` and does **not** start the server |
 | Seed | `npm run seed` | Runs `defaultTask()` and exits |
@@ -26,6 +26,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 | Scaffold module | `npm run generate` | Interactive: asks for the parent path (`src/app/modules`) and the module name. The generated service imports `../../builder/QueryBuilder`; change it to `../../class/builder/QueryBuilder` |
 | Lint | `ESLINT_USE_FLAT_CONFIG=false npx eslint --ext .ts src` | `npm run lint:check` is broken: ESLint 8.57 prefers `eslint.config.mjs`, which imports packages that are not installed (`globals`, `typescript-eslint`). Forcing the legacy `.eslintrc` works; about 35 errors already exist |
 
+- **Data scripts** (`src/scripts/*`, the `npm run` rows above) connect with `config.database_url` and exit if it's unset. dotenv doesn't override variables already in the shell, so `DATABASE_URL=<url> npm run <script>` aims one at a specific database (the local `.env` may not have `DATABASE_URL` at all). They use raw `Model.collection` access, so soft-delete hooks don't apply and `updatedAt` isn't touched; anything that writes has a dry-run mode (`--dry-run`, or for the delete script the default with `--confirm` to write). Never import one script from another: each runs on import.
 - There are no tests (`npm test` is a stub), so there is no single-test command. No git hooks are active: `prepare` runs `husky`, but the repo has no `.husky/` directory.
 - Prettier settings: single quotes, semicolons, `arrowParens: avoid`. `npm run prettier:check` actually rewrites files (`--write`).
 - `dist/` is committed and gets rebuilt with `src` changes. Regenerate it with `npm run build` and never edit it by hand. It also contains stale output from deleted modules.
@@ -132,6 +133,9 @@ Further details:
 - **Chat list** (`socket/services/getChatList.ts`): chats sorted by `Chat.updatedAt` (bumped on every message by `send_message` and the RSVP message) and paged before the message `$lookup`s, which use the MongoDB 5.0+ `localField` + `pipeline` form. Pushes after `send_message`/`seen` use `CHAT_LIST_PUSH_LIMIT` (100, what the website requests) via `pushChatLists`.
 - **Emitting from REST code:** use `getIO()` from `socket/utils/io.ts`, `io.to(userId)` and `pushChatLists` (see the open-house RSVP message in `properties.service.ts`).
 - **Admin REST chat views** (`modules/chat`): `GET /chats` (dashboard "Conversations") lists only user-to-user chats. Chats with any participant whose role is not `user` are excluded with `participants: { $nin: adminIds }` before pagination. The admin's own chats are served only by the socket events.
+
+### Admin user counts
+Every "users" figure for the admin dashboard counts only `role: user`, not deleted: `GET /users` (base filter; a `role` query param is ignored), `GET /stats/about-page` `registeredUsers` (the dashboard home tile), `GET /stats/user-overview` and `GET /dashboard/analytics` `totalUsers`. Admin roles are never users.
 
 ### Frontend coupling
 `BASIC_INFO_CONFIG` in `properties.constants.ts` mirrors a frontend config and must be kept in sync with it.

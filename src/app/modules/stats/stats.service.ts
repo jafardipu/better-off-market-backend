@@ -12,7 +12,8 @@ const getPlatformStats = async () => {
     });
 
     const registeredUsers = await User.countDocuments({
-        role: { $ne: 'admin' },
+        // Only regular accounts: admin, sub_admin and super_admin aren't users.
+        role: USER_ROLE.user,
         isDeleted: false,
     });
 

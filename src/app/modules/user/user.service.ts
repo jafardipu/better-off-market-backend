@@ -14,6 +14,7 @@ import { Offer } from '../offer/offer.models';
 import { OFFER_STATUS } from '../offer/offer.constants';
 import { PropertyView } from '../PropertyView/PropertyView.model';
 import QueryBuilder from '../../class/builder/QueryBuilder';
+import { USER_ROLE } from './user.constants';
 import { userSearchableFields } from './user.constants';
 
 
@@ -55,7 +56,14 @@ const createUser = async (payload: IUser): Promise<IUser> => {
 };
 
 const getAllUsers = async (query: Record<string, unknown>) => {
-  const propertyQuery = new QueryBuilder(User.find(), query)
+  // Dashboard "Users" list: regular accounts only, never admin roles. `role`
+  // is dropped from the query so ?role=admin can't bring them back, and
+  // isDeleted is named here so meta.total (countDocuments) skips deleted users.
+  const { role: _role, ...listQuery } = query;
+  const propertyQuery = new QueryBuilder(
+    User.find({ role: USER_ROLE.user, isDeleted: false }),
+    listQuery,
+  )
     .search(userSearchableFields)
     .filter()
     .paginate()
