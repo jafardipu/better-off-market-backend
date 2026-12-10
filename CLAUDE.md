@@ -31,7 +31,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 - **Data scripts** (`src/scripts/*`, the `npm run` rows above) connect with `config.database_url` and exit if it's unset. dotenv doesn't override variables already in the shell, so `DATABASE_URL=<url> npm run <script>` aims one at a specific database (the local `.env` may not have `DATABASE_URL` at all). They use raw `Model.collection` access, so soft-delete hooks don't apply and `updatedAt` isn't touched; anything that writes has a dry-run mode (`--dry-run`, or for the delete script the default with `--confirm` to write). Never import one script from another: each runs on import.
 - There are no tests (`npm test` is a stub), so there is no single-test command. No git hooks are active: `prepare` runs `husky`, but the repo has no `.husky/` directory.
 - Prettier settings: single quotes, semicolons, `arrowParens: avoid`. `npm run prettier:check` actually rewrites files (`--write`).
-- `dist/` is committed and gets rebuilt with `src` changes. Regenerate it with `npm run build` and never edit it by hand. It also contains stale output from deleted modules.
+- `dist/` is build output and gitignored (it used to be committed, which made `git pull` on the VPS fail on files the VPS had built itself). Deploy = `git pull` → `npm install` if needed → `npm run build` → restart. Never edit it by hand; a local `dist/` may hold stale output from deleted modules.
 
 ## Runtime requirements
 

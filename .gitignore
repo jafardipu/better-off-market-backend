@@ -5,3 +5,5 @@ logs/
 .vercel
 nn.ts
 firebase.json
+# Build output: the server runs `npm run build` after each pull
+dist/
