@@ -53,6 +53,9 @@ const parseSets = () => {
 
 type PricePoint = { price: number; at: Date };
 
+// Not Array.prototype.at: tsconfig targets es6, which doesn't declare it.
+const last = <T>(items: T[]): T | null => (items.length ? items[items.length - 1] : null);
+
 // One point per price change: a change alerts every saver, so consecutive
 // alerts with the same price are collapsed.
 const priceHistory = async (propertyIds?: string[]) => {
@@ -83,7 +86,7 @@ const priceHistory = async (propertyIds?: string[]) => {
         const key = String(row._id.propertyId);
         const points = history.get(key) ?? [];
         const price = Number(row._id.price);
-        if (points.at(-1)?.price !== price) points.push({ price, at: row.at });
+        if (last(points)?.price !== price) points.push({ price, at: row.at });
         history.set(key, points);
     }
     return history;
@@ -117,7 +120,7 @@ const reportCandidates = async () => {
         // The alerts must end at the current price, and an earlier alert must
         // show a higher one; the price just before the current run is the
         // evidenced old price.
-        if (points.at(-1)?.price !== current) continue;
+        if (last(points)?.price !== current) continue;
         const before = points.length >= 2 ? points[points.length - 2] : null;
         if (!before || before.price <= current) continue;
         found += 1;
@@ -163,7 +166,7 @@ const applySets = async (sets: { id: string; oldPrice: number }[]) => {
         }
         // When the alerts show the drop to the current price, use that date;
         // otherwise the last edit is the best available date.
-        const dropAlert = points.at(-1)?.price === current ? points.at(-1) : null;
+        const dropAlert = last(points)?.price === current ? last(points) : null;
         const droppedAt: Date = dropAlert?.at ?? doc.updatedAt ?? new Date();
         console.log(`  ${DRY_RUN ? 'would set' : 'setting'} oldListingPrice = ${fmt(oldPrice)}, priceDroppedAt = ${droppedAt.toISOString()}`);
         if (DRY_RUN) continue;
