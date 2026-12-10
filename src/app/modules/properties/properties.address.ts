@@ -4,8 +4,10 @@
 // joined (dashboard, app, emails).
 //
 // This is a port of the website's src/utils/formatListingAddress.ts
-// (isCityStateZipPart / cleanStreetAddress / streetHasCityStateZip): keep them
-// identical so the website and the API accept and reject the same addresses.
+// (isCityStateZipPart / withoutTrailing / cleanStreetAddress /
+// streetHasCityStateZip): keep them identical so the website and the API
+// accept and reject the same addresses. streetEndsWithCityStateZip is
+// backend-only (review lists).
 
 type AddressParts = {
     city?: string | null;
@@ -35,11 +37,44 @@ const isCityStateZipPart = (piece: string, { city, state, zipCode }: AddressPart
     return false;
 };
 
-// The street part only: drops every comma-separated piece after the first that
-// is the city, state, ZIP or country; keeps others ("123 Main St, Apt 4").
+/** `text` without `word` at its end (whole words, any case), or null. */
+const withoutTrailing = (text: string, word?: string | null) => {
+    const w = norm(word);
+    if (!w) return null;
+    const t = text.trimEnd();
+    if (t.length <= w.length || t.toLowerCase().slice(-w.length - 1) !== ` ${w}`) return null;
+    return t.slice(0, -w.length - 1).trimEnd();
+};
+
+// The street part only. Some listings were saved with the whole address typed
+// into the street field, which showed the city, state and ZIP twice:
+//   "2901 Flemming Rd, Middletown, OH 45042"
+//   "9227 Cedar Gate Dr Loveland, OH 45140"   (no comma before the city)
+//   "9227 Cedar Gate Dr Loveland OH 45140"    (no commas at all)
+// Drops every comma-separated piece after the first that is the city, state,
+// ZIP or country, then the listing's own ZIP, state and city from the end of
+// the street. The city is only cut when a state or ZIP was found too, so a
+// street that ends in the city's name ("10 Loveland") stays. Other pieces stay,
+// so "123 Main St, Apt 4" is kept whole.
 export const cleanStreetAddress = (streetAddress?: string | null, parts: AddressParts = {}) => {
     const [first = '', ...rest] = (streetAddress ?? '').split(',');
-    return [first, ...rest.filter((piece) => !isCityStateZipPart(piece, parts))]
+    const kept = rest.filter((piece) => !isCityStateZipPart(piece, parts));
+    let street = first.trim();
+    let pasted = kept.length < rest.filter((piece) => piece.trim()).length;
+
+    const noZip = withoutTrailing(street, parts.zipCode);
+    if (noZip) {
+        street = noZip;
+        pasted = true;
+    }
+    if (pasted) {
+        const noState = withoutTrailing(street, parts.state);
+        if (noState) street = noState;
+        const noCity = withoutTrailing(street, parts.city);
+        if (noCity) street = noCity;
+    }
+
+    return [street, ...kept]
         .map((piece) => piece.trim())
         .filter(Boolean)
         .join(', ');
@@ -50,6 +85,19 @@ export const streetHasCityStateZip = (
     streetAddress?: string | null,
     parts: AddressParts = {},
 ) => {
-    const [, ...rest] = (streetAddress ?? '').split(',');
-    return rest.some((piece) => piece.trim() && isCityStateZipPart(piece, parts));
+    const squash = (value: string) => value.replace(/[\s,]+/g, '').toLowerCase();
+    return squash(cleanStreetAddress(streetAddress, parts)) !== squash(streetAddress ?? '');
+};
+
+// For review lists only (never used to reject or rewrite): the street still
+// ends with the listing's own city, state or ZIP after cleaning, e.g.
+// "10 Main St Loveland" with no state/ZIP, which cleanStreetAddress keeps.
+export const streetEndsWithCityStateZip = (
+    streetAddress?: string | null,
+    parts: AddressParts = {},
+) => {
+    const street = cleanStreetAddress(streetAddress, parts);
+    return [parts.city, parts.state, parts.zipCode].some(
+        (word) => withoutTrailing(street, word) !== null,
+    );
 };

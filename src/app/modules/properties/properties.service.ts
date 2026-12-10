@@ -585,6 +585,12 @@ const updateProperty = async (
   for (const field of takeClearedComponentAges(payload as Record<string, unknown>)) {
     unset[field] = 1;
   }
+  // ARV sent as null (or "") removes it, so a seller can clear an ARV.
+  const rawPayload = payload as Record<string, unknown>;
+  if ('arv' in rawPayload && (rawPayload.arv === null || rawPayload.arv === '')) {
+    delete rawPayload.arv;
+    unset.arv = 1;
+  }
   // Mongoose puts the plain fields in $set next to this $unset.
   const update = Object.keys(unset).length ? { ...payload, $unset: unset } : payload;
 

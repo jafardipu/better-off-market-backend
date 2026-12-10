@@ -161,7 +161,8 @@ const updatePropertyValidationSchema = z.object({
         oldListingPrice: z.coerce.number().positive().nullish(),
         priceDroppedAt: z.coerce.date().nullish(),
         buyItNowPrice: z.coerce.number().optional(),
-        arv: z.coerce.number().optional(),
+        // null (or "") clears the ARV.
+        arv: z.coerce.number().nullish(),
         marketingDescription: z.string().max(3000).optional(),
         utilities: z.string().optional(),
         specifications: z
