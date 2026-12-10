@@ -8,6 +8,17 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
         step((generator = generator.apply(thisArg, _arguments || [])).next());
     });
 };
+var __rest = (this && this.__rest) || function (s, e) {
+    var t = {};
+    for (var p in s) if (Object.prototype.hasOwnProperty.call(s, p) && e.indexOf(p) < 0)
+        t[p] = s[p];
+    if (s != null && typeof Object.getOwnPropertySymbols === "function")
+        for (var i = 0, p = Object.getOwnPropertySymbols(s); i < p.length; i++) {
+            if (e.indexOf(p[i]) < 0 && Object.prototype.propertyIsEnumerable.call(s, p[i]))
+                t[p[i]] = s[p[i]];
+        }
+    return t;
+};
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -29,6 +40,7 @@ const offer_constants_1 = require("../offer/offer.constants");
 const PropertyView_model_1 = require("../PropertyView/PropertyView.model");
 const QueryBuilder_1 = __importDefault(require("../../class/builder/QueryBuilder"));
 const user_constants_1 = require("./user.constants");
+const user_constants_2 = require("./user.constants");
 const createUser = (payload) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
     const exitUser = yield (0, user_utils_1.checkUserExit)(payload);
@@ -61,8 +73,12 @@ const createUser = (payload) => __awaiter(void 0, void 0, void 0, function* () {
     return user;
 });
 const getAllUsers = (query) => __awaiter(void 0, void 0, void 0, function* () {
-    const propertyQuery = new QueryBuilder_1.default(user_models_1.User.find(), query)
-        .search(user_constants_1.userSearchableFields)
+    // Dashboard "Users" list: regular accounts only, never admin roles. `role`
+    // is dropped from the query so ?role=admin can't bring them back, and
+    // isDeleted is named here so meta.total (countDocuments) skips deleted users.
+    const { role: _role } = query, listQuery = __rest(query, ["role"]);
+    const propertyQuery = new QueryBuilder_1.default(user_models_1.User.find({ role: user_constants_1.USER_ROLE.user, isDeleted: false }), listQuery)
+        .search(user_constants_2.userSearchableFields)
         .filter()
         .paginate()
         .sort()
@@ -149,6 +165,7 @@ const getListingAnalytics = (sellerId, year) => __awaiter(void 0, void 0, void 0
     });
     const totalOffersReceived = yield offer_models_1.Offer.countDocuments({
         seller: sellerId,
+        status: { $ne: offer_constants_1.OFFER_STATUS.withdrawn },
         isDeleted: false,
     });
     const activePropertyMatch = {

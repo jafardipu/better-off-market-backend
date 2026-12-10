@@ -94,7 +94,9 @@ const getMyListingProperties = (0, catchAsync_1.default)((req, res) => __awaiter
     });
 }));
 const getPropertyById = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const result = yield properties_service_1.propertyService.getPropertyById(req.params.id);
+    var _a;
+    // optionalAuth: admins also get deleted listings; guests/users don't.
+    const result = yield properties_service_1.propertyService.getPropertyById(req.params.id, (_a = req.user) === null || _a === void 0 ? void 0 : _a.role);
     (0, sendResponse_1.default)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -123,10 +125,11 @@ const getPropertiesBySellerForDashboard = (0, catchAsync_1.default)((req, res) =
     });
 }));
 const updateProperty = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b;
     const removedPropertyFileUrls = Array.isArray(res.locals.removedPropertyFileUrls)
         ? res.locals.removedPropertyFileUrls.filter((url) => typeof url === 'string')
         : [];
-    const result = yield properties_service_1.propertyService.updateProperty(req.params.id, req.body, removedPropertyFileUrls);
+    const result = yield properties_service_1.propertyService.updateProperty(req.params.id, req.body, removedPropertyFileUrls, { userId: (_a = req.user) === null || _a === void 0 ? void 0 : _a.userId, role: (_b = req.user) === null || _b === void 0 ? void 0 : _b.role });
     (0, sendResponse_1.default)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -167,7 +170,9 @@ const rejectProperty = (0, catchAsync_1.default)((req, res) => __awaiter(void 0,
     });
 }));
 const increaseViewCount = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const result = yield properties_service_1.propertyService.increaseViewCount(req.params.id);
+    var _a;
+    // NEW FLOW: buyer activity tracking — req.user is set only for a valid token (optionalAuth).
+    const result = yield properties_service_1.propertyService.increaseViewCount(req.params.id, (_a = req.user) === null || _a === void 0 ? void 0 : _a.userId);
     (0, sendResponse_1.default)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -176,11 +181,32 @@ const increaseViewCount = (0, catchAsync_1.default)((req, res) => __awaiter(void
     });
 }));
 const increaseRSVPCount = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const result = yield properties_service_1.propertyService.increaseRSVPCount(req.params.id);
+    var _a;
+    const result = yield properties_service_1.propertyService.increaseRSVPCount(req.params.id, (_a = req.user) === null || _a === void 0 ? void 0 : _a.userId);
     (0, sendResponse_1.default)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
         message: 'Property RSVP count increased successfully',
+        data: result,
+    });
+}));
+const getMyOpenHouseRsvps = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    const result = yield properties_service_1.propertyService.getMyOpenHouseRsvps((_a = req.user) === null || _a === void 0 ? void 0 : _a.userId, req.query.role);
+    (0, sendResponse_1.default)(res, {
+        statusCode: http_status_1.default.OK,
+        success: true,
+        message: 'Open house RSVPs fetched successfully',
+        data: result,
+    });
+}));
+const getPropertyOpenHouseRsvps = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    const result = yield properties_service_1.propertyService.getPropertyOpenHouseRsvps(req.params.id, (_a = req.user) === null || _a === void 0 ? void 0 : _a.userId);
+    (0, sendResponse_1.default)(res, {
+        statusCode: http_status_1.default.OK,
+        success: true,
+        message: 'Property open house RSVPs fetched successfully',
         data: result,
     });
 }));
@@ -199,6 +225,8 @@ exports.propertyController = {
     deleteProperty,
     increaseViewCount,
     increaseRSVPCount,
+    getMyOpenHouseRsvps,
+    getPropertyOpenHouseRsvps,
     // admin
     approveProperty,
     rejectProperty,

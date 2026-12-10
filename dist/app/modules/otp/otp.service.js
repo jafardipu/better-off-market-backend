@@ -13,6 +13,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.otpServices = void 0;
+const greetingName_1 = require("../../utils/greetingName");
 const http_status_1 = __importDefault(require("http-status"));
 const AppError_1 = __importDefault(require("../../error/AppError"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
@@ -97,7 +98,7 @@ const resendOtp = (email) => __awaiter(void 0, void 0, void 0, function* () {
     yield (0, mailSender_1.sendEmail)(user === null || user === void 0 ? void 0 : user.email, 'Your One Time OTP', fs_1.default
         .readFileSync(otpEmailPath, 'utf8')
         .replace('{{otp}}', otp)
-        .replace('{{fullName}}', user === null || user === void 0 ? void 0 : user.name)
+        .replace('{{fullName}}', (0, greetingName_1.greetingName)(user === null || user === void 0 ? void 0 : user.name))
         .replace('{{email}}', user === null || user === void 0 ? void 0 : user.email)
         .replace('{{year}}', new Date().getFullYear().toString()));
     return { token };

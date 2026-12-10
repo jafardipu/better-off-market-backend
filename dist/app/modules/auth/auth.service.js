@@ -13,6 +13,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.authServices = void 0;
+const greetingName_1 = require("../../utils/greetingName");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const http_status_1 = __importDefault(require("http-status"));
 const AppError_1 = __importDefault(require("../../error/AppError"));
@@ -127,7 +128,7 @@ const forgotPassword = (email) => __awaiter(void 0, void 0, void 0, function* ()
     yield (0, mailSender_1.sendEmail)(user === null || user === void 0 ? void 0 : user.email, 'Your reset password OTP is', fs_1.default
         .readFileSync(otpEmailPath, 'utf8')
         .replace('{{otpCode}}', otp)
-        .replace('{{fullName}}', user === null || user === void 0 ? void 0 : user.name)
+        .replace('{{fullName}}', (0, greetingName_1.greetingName)(user === null || user === void 0 ? void 0 : user.name))
         .replace('{{resetUrl}}', `${config_1.default.server_url}/auth/reset-password-page?token=${token}`.trim()));
     return { email, token };
 });

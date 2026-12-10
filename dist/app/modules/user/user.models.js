@@ -141,6 +141,19 @@ const userSchema = new mongoose_1.Schema({
     },
 }, {
     timestamps: true,
+    // Never send the password hash or the current verification OTP in a JSON
+    // response (they used to leak wherever a user was populated, e.g. the
+    // seller on the public GET /properties/:id). Only affects serialization:
+    // code that reads doc.password / doc.verification.otp is unchanged.
+    toJSON: {
+        transform: (_doc, ret) => {
+            delete ret.password;
+            if (ret.verification && typeof ret.verification === 'object') {
+                delete ret.verification.otp;
+            }
+            return ret;
+        },
+    },
 });
 // userSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 userSchema.pre('save', function (next) {

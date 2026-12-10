@@ -18,7 +18,11 @@ const dashboard_route_1 = require("../dashboard/dashboard.route");
 const faqs_route_1 = require("../modules/faqs/faqs.route");
 const chat_route_1 = require("../modules/chat/chat.route");
 const contactUs_route_1 = require("../modules/contactUs/contactUs.route");
-const agreement_route_1 = require("../modules/agreement/agreement.route");
+// OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+// import { agreementRoute } from '../modules/agreement/agreement.route';
+const propertyContract_route_1 = require("../modules/propertyContract/propertyContract.route");
+// NEW FLOW: buyer activity tracking for admins
+const buyerActivity_route_1 = require("../modules/buyerActivity/buyerActivity.route");
 const router = (0, express_1.Router)();
 const moduleRoutes = [
     {
@@ -89,10 +93,20 @@ const moduleRoutes = [
         path: '/contact-us',
         route: contactUs_route_1.contactRouter,
     },
+    // OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+    // {
+    //   path: '/agreements',
+    //   route: agreementRoute,
+    // },
     {
-        path: '/agreements',
-        route: agreement_route_1.agreementRoute,
-    }
+        path: '/property-contracts',
+        route: propertyContract_route_1.propertyContractRoutes,
+    },
+    // NEW FLOW: buyer activity tracking for admins
+    {
+        path: '/buyer-activities',
+        route: buyerActivity_route_1.buyerActivityRoutes,
+    },
 ];
 moduleRoutes.forEach(route => router.use(route.path, route.route));
 exports.default = router;

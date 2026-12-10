@@ -14,57 +14,63 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 const callbackFn_1 = __importDefault(require("../utils/callbackFn"));
 const user_models_1 = require("../../modules/user/user.models");
+const chat_model_1 = require("../../modules/chat/chat.model");
 const message_model_1 = require("../../modules/message/message.model");
 const serializeMessage_1 = require("../utils/serializeMessage");
-const onlineUsers_1 = require("../utils/onlineUsers");
-const MessagePageHandlers = (io, payload, currentUserId, callback) => __awaiter(void 0, void 0, void 0, function* () {
-    const { userId, page = 1, limit = 10 } = payload;
+// message_page: one page of the conversation with payload.userId, newest page
+// first, oldest → newest within the page. Replies to the socket that asked.
+const MessagePageHandlers = (socket, payload, currentUserId, callback) => __awaiter(void 0, void 0, void 0, function* () {
+    const { userId, page = 1, limit = 10 } = payload !== null && payload !== void 0 ? payload : {};
     if (!userId) {
         return (0, callbackFn_1.default)(callback, { success: false, message: 'userId is required' });
     }
     const skip = (page - 1) * limit;
-    try {
-        const receiverDetails = yield user_models_1.User.findById(userId).select('name email profile role');
-        if (!receiverDetails) {
-            return (0, callbackFn_1.default)(callback, { success: false, message: 'User not found!' });
+    // Query by chat so the { chatId: 1, createdAt: -1 } index serves both the
+    // filter and the sort. Same participant filter as send_message. All chats
+    // between the pair are included, in case a race ever created two.
+    const loadMessages = () => __awaiter(void 0, void 0, void 0, function* () {
+        const chats = yield chat_model_1.Chat.find({
+            participants: { $all: [currentUserId, userId], $size: 2 },
+        }).select('_id');
+        if (!chats.length) {
+            return { messages: [], total: 0 };
         }
-        const userSocket = (0, onlineUsers_1.getSocketIdByUserId)(currentUserId);
-        if (!userSocket) {
-            return (0, callbackFn_1.default)(callback, { success: false, message: 'User socket ID not found' });
-        }
-        io.to(userSocket).emit('user_details', {
-            _id: receiverDetails._id,
-            name: receiverDetails.name,
-            email: receiverDetails.email,
-            profile: receiverDetails.profile,
-            role: receiverDetails.role,
-        });
-        const filter = {
-            $or: [
-                { senderId: currentUserId, receiverId: userId },
-                { senderId: userId, receiverId: currentUserId },
-            ],
-        };
-        const [messages, totalMessages] = yield Promise.all([
+        const filter = { chatId: { $in: chats.map((chat) => chat._id) } };
+        const [messages, total] = yield Promise.all([
             message_model_1.Message.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
             message_model_1.Message.countDocuments(filter),
         ]);
-        const serialized = messages.map(serializeMessage_1.serializeMessage).reverse();
+        return { messages, total };
+    });
+    try {
+        const [receiver, { messages, total }] = yield Promise.all([
+            user_models_1.User.findById(userId).select('_id'),
+            loadMessages(),
+        ]);
+        if (!receiver) {
+            return (0, callbackFn_1.default)(callback, { success: false, message: 'User not found!' });
+        }
         const response = {
-            data: serialized,
+            data: messages.map(serializeMessage_1.serializeMessage).reverse(),
             meta: {
                 page,
                 limit,
-                total: totalMessages,
-                totalPage: Math.ceil(totalMessages / limit),
-                hasMore: skip + messages.length < totalMessages,
+                total,
+                totalPage: Math.ceil(total / limit),
+                hasMore: skip + messages.length < total,
             },
+            userId,
         };
-        io.to(userSocket).emit('message', response);
+        socket.emit('message', response);
+        (0, callbackFn_1.default)(callback, {
+            success: true,
+            message: 'Messages fetched successfully',
+            data: response,
+        });
     }
     catch (error) {
-        console.error('Error in message-page event:', error);
-        (0, callbackFn_1.default)(callback, { success: false, message: error.message });
+        console.error('Error in message_page event:', error);
+        (0, callbackFn_1.default)(callback, { success: false, message: error === null || error === void 0 ? void 0 : error.message });
     }
 });
 exports.default = MessagePageHandlers;

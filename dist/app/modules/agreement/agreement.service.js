@@ -13,6 +13,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.agreementService = exports.getAgreementByOfferId = exports.getAgreements = exports.signDocument = exports.addBuyerAuthorizedSigner = exports.addSellerAuthorizedSigner = void 0;
+const greetingName_1 = require("../../utils/greetingName");
 const offer_models_1 = require("../offer/offer.models");
 const agreement_model_1 = require("./agreement.model");
 const path_1 = __importDefault(require("path"));
@@ -59,7 +60,7 @@ const sendCompletionEmailsToRecipients = (recipients, subject, html) => __awaite
         }
     });
     const recipientList = Array.from(uniqueRecipients.values());
-    const results = yield Promise.allSettled(recipientList.map((recipient) => (0, mailSender_1.sendEmail)(recipient.email, subject, html.replace('{{userName}}', escapeHtml(recipient.name || 'there')))));
+    const results = yield Promise.allSettled(recipientList.map((recipient) => (0, mailSender_1.sendEmail)(recipient.email, subject, html.replace('{{userName}}', escapeHtml((0, greetingName_1.greetingName)(recipient.name))))));
     results.forEach((result, index) => {
         if (result.status === 'rejected') {
             const recipient = recipientList[index];
@@ -68,7 +69,7 @@ const sendCompletionEmailsToRecipients = (recipients, subject, html) => __awaite
     });
 });
 const sendAgreementCompletionEmails = (agreement, property, buyer, seller) => __awaiter(void 0, void 0, void 0, function* () {
-    const address = (0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county);
+    const address = (0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode);
     const commonReplacements = {
         propertyAddress: address,
         year: new Date().getFullYear().toString(),
@@ -95,9 +96,9 @@ const addSellerAuthorizedSigner = (offerId, payload) => __awaiter(void 0, void 0
     payload.forEach((signer) => __awaiter(void 0, void 0, void 0, function* () {
         yield (0, mailSender_1.sendEmail)(signer.email, 'You have been added as an authorized signer for a property agreement', fs_1.default
             .readFileSync(contactEmailPath, 'utf8')
-            .replace('{{userName}}', signer.name)
+            .replace('{{userName}}', (0, greetingName_1.greetingName)(signer.name))
             .replace('{{name}}', seller === null || seller === void 0 ? void 0 : seller.name)
-            .replace('{{propertyAddress}}', (0, properties_utils_1.propertyAddress)(property === null || property === void 0 ? void 0 : property.streetAddress, property === null || property === void 0 ? void 0 : property.city, property === null || property === void 0 ? void 0 : property.state, property === null || property === void 0 ? void 0 : property.zip, property === null || property === void 0 ? void 0 : property.county))
+            .replace('{{propertyAddress}}', (0, properties_utils_1.propertyAddress)(property === null || property === void 0 ? void 0 : property.streetAddress, property === null || property === void 0 ? void 0 : property.city, property === null || property === void 0 ? void 0 : property.state, property === null || property === void 0 ? void 0 : property.zipCode))
             .replace('{{name}}', seller === null || seller === void 0 ? void 0 : seller.name)
             .replace('{{agreementUrl}}', `${config_1.default.client_Url}/agreement/${offer === null || offer === void 0 ? void 0 : offer._id}?email=${signer === null || signer === void 0 ? void 0 : signer.email}&user=seller`)
             .replace('{{year}}', new Date().getFullYear().toString()));
@@ -123,9 +124,9 @@ const addBuyerAuthorizedSigner = (offerId, payload) => __awaiter(void 0, void 0,
     payload.forEach((signer) => __awaiter(void 0, void 0, void 0, function* () {
         yield (0, mailSender_1.sendEmail)(signer.email, 'You have been added as an authorized signer for a property agreement', fs_1.default
             .readFileSync(contactEmailPath, 'utf8')
-            .replace('{{userName}}', signer.name)
+            .replace('{{userName}}', (0, greetingName_1.greetingName)(signer.name))
             .replace('{{name}}', buyer === null || buyer === void 0 ? void 0 : buyer.name)
-            .replace('{{propertyAddress}}', (0, properties_utils_1.propertyAddress)(property === null || property === void 0 ? void 0 : property.streetAddress, property === null || property === void 0 ? void 0 : property.city, property === null || property === void 0 ? void 0 : property.state, property === null || property === void 0 ? void 0 : property.zip, property === null || property === void 0 ? void 0 : property.county))
+            .replace('{{propertyAddress}}', (0, properties_utils_1.propertyAddress)(property === null || property === void 0 ? void 0 : property.streetAddress, property === null || property === void 0 ? void 0 : property.city, property === null || property === void 0 ? void 0 : property.state, property === null || property === void 0 ? void 0 : property.zipCode))
             .replace('{{name}}', buyer === null || buyer === void 0 ? void 0 : buyer.name)
             .replace('{{agreementUrl}}', `${config_1.default.client_Url}/agreement/${offer === null || offer === void 0 ? void 0 : offer._id}?email=${signer === null || signer === void 0 ? void 0 : signer.email}&user=buyer`)
             .replace('{{year}}', new Date().getFullYear().toString()));

@@ -52,6 +52,15 @@ const updateFaqs = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, voi
         data: result,
     });
 }));
+const reorderFaqs = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const result = yield faqs_service_1.faqsService.reorderFaqs(req.body.orders);
+    (0, sendResponse_1.default)(res, {
+        statusCode: 200,
+        success: true,
+        message: 'Faqs reordered successfully',
+        data: result,
+    });
+}));
 const deleteFaqs = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const result = yield faqs_service_1.faqsService.deleteFaqs(req.params.id);
     (0, sendResponse_1.default)(res, {
@@ -66,5 +75,6 @@ exports.faqsController = {
     getAllFaqs,
     getFaqsById,
     updateFaqs,
+    reorderFaqs,
     deleteFaqs,
 };

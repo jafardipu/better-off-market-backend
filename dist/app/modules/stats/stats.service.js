@@ -21,7 +21,8 @@ const getPlatformStats = () => __awaiter(void 0, void 0, void 0, function* () {
         isDeleted: false,
     });
     const registeredUsers = yield user_models_1.User.countDocuments({
-        role: { $ne: 'admin' },
+        // Only regular accounts: admin, sub_admin and super_admin aren't users.
+        role: user_constants_1.USER_ROLE.user,
         isDeleted: false,
     });
     const dealsClosed = yield properties_models_1.Property.countDocuments({

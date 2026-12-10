@@ -17,26 +17,35 @@ const catchAsync_1 = __importDefault(require("../../utils/catchAsync"));
 const auth_service_1 = require("./auth.service");
 const sendResponse_1 = __importDefault(require("../../utils/sendResponse"));
 const http_status_1 = __importDefault(require("http-status"));
-const config_1 = __importDefault(require("../../config"));
+const auth_utils_1 = require("./auth.utils");
 // login
 const login = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const result = yield auth_service_1.authServices.login(req.body, req);
     const { refreshToken } = result;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const cookieOptions = {
-        secure: false,
-        httpOnly: true,
-        maxAge: 31536000000,
-    };
-    if (config_1.default.NODE_ENV === 'production') {
-        cookieOptions.sameSite = 'none';
-    }
-    res.cookie('refreshToken', refreshToken, cookieOptions);
+    res.cookie(auth_utils_1.REFRESH_TOKEN_COOKIE, refreshToken, Object.assign(Object.assign({}, (0, auth_utils_1.refreshTokenCookieOptions)()), { maxAge: auth_utils_1.REFRESH_TOKEN_COOKIE_MAX_AGE }));
     (0, sendResponse_1.default)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
         message: 'Logged in successfully',
         data: result,
+    });
+}));
+// logout: clears the refresh-token cookie. No auth, so it also works with an
+// expired access token.
+const logout = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const options = (0, auth_utils_1.refreshTokenCookieOptions)();
+    res.clearCookie(auth_utils_1.REFRESH_TOKEN_COOKIE, options);
+    // Also clear a host-only copy set before COOKIE_DOMAIN was configured.
+    if (options.domain) {
+        const hostOnly = Object.assign({}, options);
+        delete hostOnly.domain;
+        res.clearCookie(auth_utils_1.REFRESH_TOKEN_COOKIE, hostOnly);
+    }
+    (0, sendResponse_1.default)(res, {
+        statusCode: http_status_1.default.OK,
+        success: true,
+        message: 'Logged out successfully',
+        data: null,
     });
 }));
 // const googleLogin = catchAsync(async (req: Request, res: Response) => {
@@ -113,6 +122,7 @@ const resetPasswordLink = (0, catchAsync_1.default)((req, res) => __awaiter(void
 }));
 exports.authControllers = {
     login,
+    logout,
     changePassword,
     forgotPassword,
     resetPassword,

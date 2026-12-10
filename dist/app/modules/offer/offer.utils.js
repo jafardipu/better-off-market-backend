@@ -12,13 +12,19 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.generatePropertyPdf = exports.generateOfferPdf = void 0;
+exports.notifyOfferAccepted = exports.buildOfferAcceptedEmail = exports.buildAcceptedTermsRows = exports.buildSellerContractDetailsNotification = exports.buildBuyerAgreementNotification = exports.formatAcceptedOfferAddress = exports.generatePropertyPdf = exports.generateOfferPdf = void 0;
+const greetingName_1 = require("../../utils/greetingName");
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const pdf_lib_1 = require("pdf-lib");
 const s3_1 = require("../../utils/s3");
 const AppError_1 = __importDefault(require("../../error/AppError"));
 const http_status_1 = __importDefault(require("http-status"));
+// NEW FLOW: offer-accept notifications
+const notification_utils_1 = require("../notification/notification.utils");
+const mailSender_1 = require("../../utils/mailSender");
+const activityEmail_1 = require("../../utils/activityEmail");
+const config_1 = __importDefault(require("../../config"));
 const formatCurrency = (value) => {
     const numericValue = Number(value !== null && value !== void 0 ? value : 0);
     if (!Number.isFinite(numericValue)) {
@@ -218,3 +224,230 @@ const generatePropertyPdf = (offer) => __awaiter(void 0, void 0, void 0, functio
     }
 });
 exports.generatePropertyPdf = generatePropertyPdf;
+const joinPresent = (parts, separator) => parts
+    .map((part) => (typeof part === 'string' ? part.trim() : ''))
+    .filter(Boolean)
+    .join(separator);
+// "<streetAddress>, <city>, <state> <zipCode>"
+const formatAcceptedOfferAddress = (property) => joinPresent([
+    property === null || property === void 0 ? void 0 : property.streetAddress,
+    property === null || property === void 0 ? void 0 : property.city,
+    joinPresent([property === null || property === void 0 ? void 0 : property.state, property === null || property === void 0 ? void 0 : property.zipCode], ' '),
+], ', ');
+exports.formatAcceptedOfferAddress = formatAcceptedOfferAddress;
+// Sent to the buyer on every accept, whoever clicked Accept.
+const buildBuyerAgreementNotification = (offerId, property) => ({
+    message: "Congratulations! You've Reached an Agreement!",
+    description: [
+        `Congratulations on reaching an agreement to purchase ${(0, exports.formatAcceptedOfferAddress)(property)}!`,
+        'Now that both parties have agreed to the terms, the next step is to prepare and execute a formal purchase agreement outlining the agreed-upon terms and conditions.',
+        'Once the agreement is signed by both parties, notify a trusted title company to begin coordinating the closing process and handling the necessary next steps.',
+        'This is your first step toward closing. Congratulations again!',
+    ].join('\n\n'),
+    link: `/review-sent-offer?offer=${offerId}`,
+});
+exports.buildBuyerAgreementNotification = buildBuyerAgreementNotification;
+// Sent to the seller only when the BUYER clicked Accept. When the seller
+// clicks Accept, the website shows the contract-details pop-up on screen.
+// Always a counter offer: offers are created only by buyers, and a buyer can
+// accept only terms the seller made (lastActionBy === 'seller'), i.e. a counter.
+// The link opens the contract-details pop-up, which is how the seller marks the
+// listing Under Contract.
+const buildSellerContractDetailsNotification = (offerId, property) => ({
+    message: `Congratulations! The buyer accepted your counter offer on ${(0, exports.formatAcceptedOfferAddress)(property)}`,
+    description: 'After the purchase agreement is executed, please be sure to mark the listing as Under Contract.',
+    link: `/user/offers-received/${offerId}?contractDetails=1`,
+});
+exports.buildSellerContractDetailsNotification = buildSellerContractDetailsNotification;
+// ---- Accepted-terms email (both parties, every accept) ----
+// Dates are stored as calendar dates (UTC midnight), so format them in UTC.
+const formatTermDate = (value) => {
+    if (value === null || value === '' || typeof value === 'undefined')
+        return '';
+    const parsed = value instanceof Date ? value : new Date(String(value).trim());
+    if (Number.isNaN(parsed.getTime()))
+        return String(value).trim();
+    return parsed.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+    });
+};
+const hasValue = (value) => value !== null && typeof value !== 'undefined' && String(value).trim() !== '';
+// "$250,000" / "$1,500.50"
+const formatMoney = (value) => {
+    if (!hasValue(value))
+        return '';
+    const amount = Number(value);
+    if (!Number.isFinite(amount))
+        return String(value).trim();
+    const fractionDigits = Number.isInteger(amount) ? 0 : 2;
+    return `$${amount.toLocaleString('en-US', {
+        minimumFractionDigits: fractionDigits,
+        maximumFractionDigits: fractionDigits,
+    })}`;
+};
+const FINANCING_LABELS = {
+    cash: 'Cash',
+    hard_money: 'Hard Money',
+    conventional: 'Conventional',
+    other: 'Other',
+};
+const buildAcceptedTermsRows = (terms, property) => {
+    var _a;
+    const rows = [
+        ['Purchase Price', formatMoney(terms.offerAmount)],
+        ['Earnest Money', formatMoney(terms.earnestMoney)],
+        [
+            'Financing',
+            terms.financingType === 'other' && hasValue(terms.otherFinancingType)
+                ? `Other: ${terms.otherFinancingType}`
+                : (_a = FINANCING_LABELS[terms.financingType]) !== null && _a !== void 0 ? _a : terms.financingType,
+        ],
+        ['Financing Terms', terms.financingTerms],
+        [
+            'Seller Contribution to Closing Costs',
+            terms.closingCostOption === 'requested'
+                ? hasValue(terms.sellerContribution)
+                    ? formatMoney(terms.sellerContribution)
+                    : 'Requested'
+                : 'None',
+        ],
+        [
+            'Inspection Contingency',
+            terms.inspectionContingency === 'yes'
+                ? hasValue(terms.inspectionDays)
+                    ? `Yes, ${terms.inspectionDays} days`
+                    : 'Yes'
+                : 'Waived',
+        ],
+        ['Appraisal Contingency', terms.appraisalContingency === 'yes' ? 'Yes' : 'Waived'],
+    ];
+    if (terms.hasAgent === 'yes') {
+        rows.push(["Buyer's Agent", terms.agentName || 'Yes'], ['Brokerage', terms.brokerageName], ['Commission', terms.commission], ['Commission Paid By', terms.paidBy === 'seller' ? 'Seller' : terms.paidBy === 'buyer' ? 'Buyer' : '']);
+    }
+    else {
+        rows.push(["Buyer's Agent", 'None']);
+    }
+    rows.push(['Personal Property Included', terms.personalPropertyIncluded], ['Items To Be Removed', terms.itemsToBeRemoved], ['Title Company', terms.titleCompany || (property === null || property === void 0 ? void 0 : property.titleCompany)], ['Closing Date', formatTermDate(terms.closingDate || (property === null || property === void 0 ? void 0 : property.closingDate))], [
+        'Possession',
+        terms.possession === 'at_closing'
+            ? 'At closing'
+            : terms.possession === 'post_closing'
+                ? hasValue(terms.sellerPostClosingDays)
+                    ? `After closing (seller may stay ${terms.sellerPostClosingDays} days)`
+                    : 'After closing'
+                : '',
+    ], ['Additional Terms', terms.additionalTerms]);
+    return rows.filter(([, value]) => hasValue(value));
+};
+exports.buildAcceptedTermsRows = buildAcceptedTermsRows;
+const renderRows = (rows) => rows
+    .map(([label, value]) => `<tr><td class="field-label">${(0, activityEmail_1.escapeHtml)(label)}</td><td class="field-value">${(0, activityEmail_1.escapeHtml)(String(value).trim())}</td></tr>`)
+    .join('\n');
+const renderParagraphs = (paragraphs) => paragraphs.map((text) => `<p>${(0, activityEmail_1.escapeHtml)(text)}</p>`).join('\n');
+const offerAcceptedTemplatePath = path_1.default.join(__dirname, '../../../../public/view/offer_accepted.html');
+const buildOfferAcceptedEmail = ({ offerId, recipientRole, acceptedBy, buyer, seller, property, terms, acceptedAt, }) => {
+    var _a;
+    const address = (0, exports.formatAcceptedOfferAddress)(property);
+    const shortAddress = joinPresent([property === null || property === void 0 ? void 0 : property.streetAddress, property === null || property === void 0 ? void 0 : property.city], ', ');
+    const isBuyer = recipientRole === 'buyer';
+    const recipient = isBuyer ? buyer : seller;
+    const intro = [
+        `Congratulations on reaching an agreement to ${isBuyer ? 'purchase' : 'sell'} ${address}!`,
+        'Now that both parties have agreed to the terms, the next step is to prepare and execute a formal purchase agreement outlining the agreed-upon terms and conditions. The accepted terms are listed below for easy reference.',
+    ];
+    const nextSteps = [
+        'Once you have a signed agreement, notify the title company so they can begin coordinating the closing process.',
+        isBuyer
+            ? 'This is your first step toward closing. Congratulations again!'
+            : 'After the purchase agreement is executed, please be sure to mark the listing as Under Contract on BetterOffMarket.',
+    ];
+    const dealRows = [
+        ['Property', address],
+        ['Parcel ID(s)', property === null || property === void 0 ? void 0 : property.parcelIds],
+        ['Buyer', buyer === null || buyer === void 0 ? void 0 : buyer.name],
+        ['Seller', seller === null || seller === void 0 ? void 0 : seller.name],
+        [
+            'Accepted',
+            `${acceptedAt.toLocaleDateString('en-US', {
+                month: 'long',
+                day: 'numeric',
+                year: 'numeric',
+                timeZone: 'America/New_York',
+            })} by the ${acceptedBy}`,
+        ],
+    ];
+    const link = isBuyer
+        ? `/review-sent-offer?offer=${offerId}`
+        : `/user/offers-received/${offerId}${acceptedBy === 'buyer' ? '?contractDetails=1' : ''}`;
+    const title = "Congratulations! You've Reached an Agreement!";
+    const replacements = {
+        title: (0, activityEmail_1.escapeHtml)(title),
+        userName: (0, activityEmail_1.escapeHtml)((0, greetingName_1.greetingName)(recipient === null || recipient === void 0 ? void 0 : recipient.name)),
+        introHtml: renderParagraphs(intro),
+        dealRows: renderRows(dealRows.filter(([, value]) => hasValue(value))),
+        termsRows: renderRows((0, exports.buildAcceptedTermsRows)(terms !== null && terms !== void 0 ? terms : {}, property)),
+        nextStepsHtml: renderParagraphs(nextSteps),
+        actionUrl: `${config_1.default.client_Url}${link}`,
+        actionLabel: 'View Accepted Offer',
+        year: new Date().getFullYear().toString(),
+    };
+    // Replacer function, so "$" in amounts is never read as a pattern.
+    const html = Object.entries(replacements).reduce((content, [placeholder, value]) => content.replace(new RegExp(`{{${placeholder}}}`, 'g'), () => value), fs_1.default.readFileSync(offerAcceptedTemplatePath, 'utf8'));
+    return {
+        to: ((_a = recipient === null || recipient === void 0 ? void 0 : recipient.email) === null || _a === void 0 ? void 0 : _a.trim()) || '',
+        subject: shortAddress
+            ? `Congratulations! You've Reached an Agreement on ${shortAddress}`
+            : title,
+        html,
+    };
+};
+exports.buildOfferAcceptedEmail = buildOfferAcceptedEmail;
+// Sends the accept notifications through the usual notification service
+// (saved record + push), plus the accepted-terms email to both parties.
+// Never throws; each failure is logged.
+const notifyOfferAccepted = (_a) => __awaiter(void 0, [_a], void 0, function* ({ offerId, acceptedBy, buyer, seller, property, terms, }) {
+    const sends = [];
+    const acceptedAt = new Date();
+    ['buyer', 'seller'].forEach((recipientRole) => {
+        sends.push({
+            recipient: `${recipientRole} (email)`,
+            send: () => __awaiter(void 0, void 0, void 0, function* () {
+                const email = (0, exports.buildOfferAcceptedEmail)({
+                    offerId,
+                    recipientRole,
+                    acceptedBy,
+                    buyer,
+                    seller,
+                    property,
+                    terms,
+                    acceptedAt,
+                });
+                if (!email.to)
+                    return;
+                yield (0, mailSender_1.sendEmail)(email.to, email.subject, email.html);
+            }),
+        });
+    });
+    if (buyer === null || buyer === void 0 ? void 0 : buyer._id) {
+        sends.push({
+            recipient: 'buyer',
+            send: () => (0, notification_utils_1.sendNotificationMessage)(Object.assign(Object.assign({}, (0, exports.buildBuyerAgreementNotification)(offerId, property)), { userId: buyer._id.toString(), fcmToken: buyer.fcmToken })),
+        });
+    }
+    if (acceptedBy === 'buyer' && (seller === null || seller === void 0 ? void 0 : seller._id)) {
+        sends.push({
+            recipient: 'seller',
+            send: () => (0, notification_utils_1.sendNotificationMessage)(Object.assign(Object.assign({}, (0, exports.buildSellerContractDetailsNotification)(offerId, property)), { userId: seller._id.toString(), fcmToken: seller.fcmToken })),
+        });
+    }
+    const results = yield Promise.allSettled(sends.map(({ send }) => send()));
+    results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+            console.error(`Offer ${offerId}: accept notification to ${sends[index].recipient} failed:`, result.reason);
+        }
+    });
+});
+exports.notifyOfferAccepted = notifyOfferAccepted;

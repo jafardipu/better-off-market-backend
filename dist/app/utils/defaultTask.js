@@ -14,6 +14,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.defaultTask = defaultTask;
 const contents_models_1 = __importDefault(require("../modules/contents/contents.models"));
+const faqs_models_1 = __importDefault(require("../modules/faqs/faqs.models"));
+const properties_constants_1 = require("../modules/properties/properties.constants");
+const properties_models_1 = require("../modules/properties/properties.models");
 const user_constants_1 = require("../modules/user/user.constants");
 const user_models_1 = require("../modules/user/user.models");
 function defaultTask() {
@@ -48,6 +51,33 @@ function defaultTask() {
         }
         else {
             console.log('Content already exists, seed skipped');
+        }
+        // One-time backfill: existing price-dropped listings without priceDroppedAt
+        // use updatedAt so they can still rank until the next real reduction.
+        // Cast like getPriceDroppedProperties: Mongoose's filter type doesn't allow
+        // $expr next to field conditions.
+        const backfillResult = yield properties_models_1.Property.updateMany({
+            oldListingPrice: { $ne: null },
+            status: { $in: [properties_constants_1.STATUS.active, properties_constants_1.STATUS.under_contact] },
+            $expr: { $gt: ['$oldListingPrice', '$listingPrice'] },
+            $or: [{ priceDroppedAt: null }, { priceDroppedAt: { $exists: false } }],
+        }, [{ $set: { priceDroppedAt: '$updatedAt' } }]);
+        if (backfillResult.modifiedCount > 0) {
+            console.log(`Backfilled priceDroppedAt for ${backfillResult.modifiedCount} price-dropped listing(s)`);
+        }
+        // One-time FAQ order backfill: preserve current list order (-createdAt) as 1..n
+        const faqsNeedingOrder = yield faqs_models_1.default.find({
+            $or: [{ order: { $exists: false } }, { order: null }],
+        }).sort({ createdAt: -1 });
+        if (faqsNeedingOrder.length > 0) {
+            const faqOrderOps = faqsNeedingOrder.map((faq, index) => ({
+                updateOne: {
+                    filter: { _id: faq._id },
+                    update: { $set: { order: index + 1 } },
+                },
+            }));
+            yield faqs_models_1.default.bulkWrite(faqOrderOps);
+            console.log(`Backfilled order for ${faqsNeedingOrder.length} FAQ(s)`);
         }
     });
 }

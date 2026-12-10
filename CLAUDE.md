@@ -12,8 +12,8 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 |---|---|---|
 | Install | `npm install` | Required first: `npx tsc`/`eslint` fall back to unrelated npx downloads when `node_modules` is missing |
 | Dev server | `npm run dev` | ts-node-dev with `--transpile-only`, so type errors do **not** stop it. Crashes at boot on Node 26 (seen locally): `jsonwebtoken` → `jwa` → `buffer-equal-constant-time` uses the removed `SlowBuffer`; use Node 22 LTS |
-| Type-check | `npx tsc --noEmit` | Currently fails on one existing error (`$expr` in `src/app/utils/defaultTask.ts`), plus a missing-module error for `firebase.json` when that gitignored file isn't present |
-| Build | `npm run build` | `tsc` → `dist/`. Still emits despite the type error, but exits non-zero |
+| Type-check | `npx tsc --noEmit` | Clean. The only error you may see is a missing-module error for `firebase.json` when that gitignored file isn't present. `tsconfig` targets `es6` with no `lib`, so ES2022+ APIs such as `Array.prototype.at` fail the server build even if local `@types/node` declares them; avoid them. Mongoose filters that mix `$expr` with field conditions need `as FilterQuery<IProperty>` |
+| Build | `npm run build` | `tsc` → `dist/`. Exits non-zero (but still emits) when `firebase.json` is missing |
 | Run build | `npm run start:prod` | `node dist/server.js`. `npm start` is only `tsc --watch` and does **not** start the server |
 | Seed | `npm run seed` | Runs `defaultTask()` and exits |
 | Buyer activity backfill | `npm run backfill:buyer-activity` | Safe to re-run (`$min` upserts only; never clears or moves a date later). `-- --dry-run` prints the per-field counts without writing. After a build: `node dist/scripts/backfillBuyerActivity.js` |

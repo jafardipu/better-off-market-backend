@@ -15,17 +15,23 @@ const chat_model_1 = require("../../modules/chat/chat.model");
 const getMyChatList = (userId_1, ...args_1) => __awaiter(void 0, [userId_1, ...args_1], void 0, function* (userId, page = 1, limit = 10) {
     const skip = (page - 1) * limit;
     const userObjectId = new mongoose_1.Types.ObjectId(userId);
-    const chats = yield chat_model_1.Chat.aggregate([
+    // Sort and page first, then look up messages only for this page's chats.
+    // send_message bumps Chat.updatedAt on every message, so updatedAt is the
+    // last-activity time ({ participants: 1, updatedAt: -1 } index).
+    // The lookups use localField/foreignField + pipeline (MongoDB 5.0+), so the
+    // messages indexes { chatId: 1, createdAt: -1 } and
+    // { chatId: 1, receiverId: 1, seen: 1 } are used.
+    const chatsPromise = chat_model_1.Chat.aggregate([
         { $match: { participants: userObjectId } },
+        { $sort: { updatedAt: -1 } },
+        { $skip: skip },
+        { $limit: limit },
         {
             $lookup: {
                 from: 'messages',
-                let: { chatId: '$_id' },
-                pipeline: [
-                    { $match: { $expr: { $eq: ['$chatId', '$$chatId'] } } },
-                    { $sort: { createdAt: -1 } },
-                    { $limit: 1 },
-                ],
+                localField: '_id',
+                foreignField: 'chatId',
+                pipeline: [{ $sort: { createdAt: -1 } }, { $limit: 1 }],
                 as: 'lastMessage',
             },
         },
@@ -33,19 +39,10 @@ const getMyChatList = (userId_1, ...args_1) => __awaiter(void 0, [userId_1, ...a
         {
             $lookup: {
                 from: 'messages',
-                let: { chatId: '$_id' },
+                localField: '_id',
+                foreignField: 'chatId',
                 pipeline: [
-                    {
-                        $match: {
-                            $expr: {
-                                $and: [
-                                    { $eq: ['$chatId', '$$chatId'] },
-                                    { $ne: ['$senderId', userObjectId] },
-                                    { $eq: ['$seen', false] },
-                                ],
-                            },
-                        },
-                    },
+                    { $match: { receiverId: userObjectId, seen: false } },
                     { $count: 'count' },
                 ],
                 as: 'unread',
@@ -56,9 +53,6 @@ const getMyChatList = (userId_1, ...args_1) => __awaiter(void 0, [userId_1, ...a
                 unreadMessageCount: { $ifNull: [{ $arrayElemAt: ['$unread.count', 0] }, 0] },
             },
         },
-        { $sort: { 'lastMessage.createdAt': -1, updatedAt: -1 } },
-        { $skip: skip },
-        { $limit: limit },
         {
             $lookup: {
                 from: 'users',
@@ -90,7 +84,10 @@ const getMyChatList = (userId_1, ...args_1) => __awaiter(void 0, [userId_1, ...a
             },
         },
     ]);
-    const totalCount = yield chat_model_1.Chat.countDocuments({ participants: userObjectId });
+    const [chats, totalCount] = yield Promise.all([
+        chatsPromise,
+        chat_model_1.Chat.countDocuments({ participants: userObjectId }),
+    ]);
     // reshape into the exact ChatListItem contract the frontend expects
     const data = chats.map((c) => {
         var _a, _b;

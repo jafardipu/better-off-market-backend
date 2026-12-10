@@ -27,7 +27,12 @@ const sendEmail = (to, subject, html) => __awaiter(void 0, void 0, void 0, funct
         },
     });
     yield transporter.sendMail({
-        from: 'nurmdopu428@gmail.com', // sender address
+        // Inboxes show the name ("BetterOffMarket") instead of the bare address.
+        // The address must be the authenticated account; Gmail rewrites any other.
+        from: {
+            name: config_1.default.email_from_name,
+            address: config_1.default.nodemailer_host_email,
+        },
         to, // list of receivers
         subject,
         text: '', // plain text body

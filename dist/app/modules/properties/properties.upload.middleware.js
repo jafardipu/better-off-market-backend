@@ -17,6 +17,7 @@ const catchAsync_1 = __importDefault(require("../../utils/catchAsync"));
 const s3_1 = require("../../utils/s3");
 const AppError_1 = __importDefault(require("../../error/AppError"));
 const properties_models_1 = require("./properties.models");
+const properties_constants_1 = require("./properties.constants");
 const properties_files_1 = require("./properties.files");
 const sanitizeFileName = (name) => {
     const lastDot = name.lastIndexOf('.');
@@ -47,7 +48,8 @@ const uploadPhotos = (files) => __awaiter(void 0, void 0, void 0, function* () {
         return url;
     })));
 });
-const uploadDocuments = (files) => __awaiter(void 0, void 0, void 0, function* () {
+// names[i] is the seller's public name for files[i]; else the original file name.
+const uploadDocuments = (files, names) => __awaiter(void 0, void 0, void 0, function* () {
     return Promise.all(files.map((file, index) => __awaiter(void 0, void 0, void 0, function* () {
         const url = yield (0, s3_1.uploadToS3)({
             file,
@@ -57,7 +59,7 @@ const uploadDocuments = (files) => __awaiter(void 0, void 0, void 0, function* (
             throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'File Upload failed');
         }
         return {
-            name: file.originalname,
+            name: (names === null || names === void 0 ? void 0 : names[index]) || file.originalname,
             size: formatFileSize(file.size),
             updated: new Date().toISOString(),
             url,
@@ -72,16 +74,16 @@ const applyOrderedPhotos = (req, photoFiles, existingPhotos) => __awaiter(void 0
         ? (0, properties_files_1.urlsRemovedFrom)(existingPhotos, req.body.photos)
         : [];
 });
-const applyDocuments = (req, documentFiles, existingDocuments, isUpdate) => __awaiter(void 0, void 0, void 0, function* () {
+const applyDocuments = (req, documentFiles, existingDocuments, isUpdate, names) => __awaiter(void 0, void 0, void 0, function* () {
     const uploadedDocuments = documentFiles.length
-        ? yield uploadDocuments(documentFiles)
+        ? yield uploadDocuments(documentFiles, names.uploaded)
         : [];
     const currentDocuments = req.body.documents;
     if ((0, properties_files_1.isUrlList)(currentDocuments)) {
         const keptDocuments = isUpdate
-            ? (0, properties_files_1.resolveKeptDocuments)(currentDocuments, existingDocuments !== null && existingDocuments !== void 0 ? existingDocuments : [])
+            ? (0, properties_files_1.resolveKeptDocuments)(currentDocuments, existingDocuments !== null && existingDocuments !== void 0 ? existingDocuments : [], names.existing)
             : currentDocuments.length
-                ? (0, properties_files_1.resolveKeptDocuments)(currentDocuments, [])
+                ? (0, properties_files_1.resolveKeptDocuments)(currentDocuments, [], names.existing)
                 : [];
         req.body.documents = [...keptDocuments, ...uploadedDocuments];
         return (0, properties_files_1.urlsRemovedFrom)((existingDocuments !== null && existingDocuments !== void 0 ? existingDocuments : []).map((document) => document.url), req.body.documents.map((document) => document.url));
@@ -101,6 +103,17 @@ const processPropertyFiles = (0, catchAsync_1.default)((req, res, next) => __awa
     const photoFiles = (_a = files === null || files === void 0 ? void 0 : files.photos) !== null && _a !== void 0 ? _a : [];
     const documentFiles = (_b = files === null || files === void 0 ? void 0 : files.documents) !== null && _b !== void 0 ? _b : [];
     const hasPhotoOrder = Object.prototype.hasOwnProperty.call((_c = req.body) !== null && _c !== void 0 ? _c : {}, 'photoOrder');
+    // Checked before anything goes to S3, so a rejected request leaves no
+    // orphaned uploads. photoOrder holds the full final list (kept URLs +
+    // new files); resolvePhotoOrder and Zod check it again afterwards.
+    if (hasPhotoOrder &&
+        Array.isArray(req.body.photoOrder) &&
+        req.body.photoOrder.length > properties_constants_1.MAX_PROPERTY_PHOTOS) {
+        throw new AppError_1.default(http_status_1.default.BAD_REQUEST, properties_constants_1.MAX_PROPERTY_PHOTOS_MESSAGE);
+    }
+    // Public document names: validated (and removed from the body) before
+    // anything goes to S3.
+    const documentNames = (0, properties_files_1.takeDocumentNames)(req.body);
     if (hasPhotoOrder) {
         const propertyId = (_d = req.params) === null || _d === void 0 ? void 0 : _d.id;
         let existingPhotos;
@@ -116,7 +129,7 @@ const processPropertyFiles = (0, catchAsync_1.default)((req, res, next) => __awa
             existingDocuments = (_f = existing.documents) !== null && _f !== void 0 ? _f : [];
         }
         const removedPhotos = yield applyOrderedPhotos(req, photoFiles, existingPhotos);
-        const removedDocuments = yield applyDocuments(req, documentFiles, existingDocuments, Boolean(propertyId));
+        const removedDocuments = yield applyDocuments(req, documentFiles, existingDocuments, Boolean(propertyId), documentNames);
         res.locals.removedPropertyFileUrls = [
             ...removedPhotos,
             ...removedDocuments,
@@ -142,23 +155,12 @@ const processPropertyFiles = (0, catchAsync_1.default)((req, res, next) => __awa
             }
             existingDocuments = (_j = existing.documents) !== null && _j !== void 0 ? _j : [];
         }
-        res.locals.removedPropertyFileUrls = yield applyDocuments(req, documentFiles, existingDocuments, Boolean(propertyId));
+        res.locals.removedPropertyFileUrls = yield applyDocuments(req, documentFiles, existingDocuments, Boolean(propertyId), documentNames);
         next();
         return;
     }
     if (documentFiles.length) {
-        req.body.documents = yield Promise.all(documentFiles.map((file) => __awaiter(void 0, void 0, void 0, function* () {
-            const url = yield (0, s3_1.uploadToS3)({
-                file,
-                fileName: `documents/property/${Date.now()}-${sanitizeFileName(file.originalname)}`,
-            });
-            return {
-                name: file.originalname,
-                size: formatFileSize(file.size),
-                updated: new Date().toISOString(),
-                url,
-            };
-        })));
+        req.body.documents = yield uploadDocuments(documentFiles, documentNames.uploaded);
     }
     next();
 }));

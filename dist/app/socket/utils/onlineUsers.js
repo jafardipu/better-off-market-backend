@@ -1,21 +1,32 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllOnlineUserIds = exports.getUserIdBySocketId = exports.getSocketIdByUserId = exports.removeUserSocket = exports.setUserSocket = void 0;
-const userIdToSocketId = new Map();
-const socketIdToUserId = new Map();
-const setUserSocket = (userId, socketId) => {
-    userIdToSocketId.set(userId, socketId);
-    socketIdToUserId.set(socketId, userId);
+exports.getAllOnlineUserIds = exports.removeUserSocket = exports.addUserSocket = void 0;
+// userId → ids of all that user's connected sockets (tabs, devices, reconnects).
+// Only used for presence; messages to a user go to the room named after their
+// userId, which socket.io keeps up to date on its own.
+const userSockets = new Map();
+const addUserSocket = (userId, socketId) => {
+    let sockets = userSockets.get(userId);
+    if (!sockets) {
+        sockets = new Set();
+        userSockets.set(userId, sockets);
+    }
+    sockets.add(socketId);
 };
-exports.setUserSocket = setUserSocket;
+exports.addUserSocket = addUserSocket;
+// Removes only this socket. The user goes offline when their last socket is gone,
+// so a late disconnect of an old socket never affects a newer one.
 const removeUserSocket = (userId, socketId) => {
-    userIdToSocketId.delete(userId);
-    socketIdToUserId.delete(socketId);
+    const sockets = userSockets.get(userId);
+    if (!sockets)
+        return;
+    sockets.delete(socketId);
+    if (sockets.size === 0) {
+        userSockets.delete(userId);
+    }
 };
 exports.removeUserSocket = removeUserSocket;
-const getSocketIdByUserId = (userId) => userIdToSocketId.get(userId);
-exports.getSocketIdByUserId = getSocketIdByUserId;
-const getUserIdBySocketId = (socketId) => socketIdToUserId.get(socketId);
-exports.getUserIdBySocketId = getUserIdBySocketId;
-const getAllOnlineUserIds = () => Array.from(userIdToSocketId.keys());
+const getAllOnlineUserIds = () => Array.from(userSockets.entries())
+    .filter(([, sockets]) => sockets.size > 0)
+    .map(([userId]) => userId);
 exports.getAllOnlineUserIds = getAllOnlineUserIds;

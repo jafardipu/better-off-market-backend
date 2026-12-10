@@ -15,6 +15,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteManyFromS3 = exports.uploadManyToS3 = exports.deleteFromS3 = exports.uploadToS3 = void 0;
 const client_s3_1 = require("@aws-sdk/client-s3");
+const fs_1 = __importDefault(require("fs"));
 const http_status_1 = __importDefault(require("http-status"));
 const AppError_1 = __importDefault(require("../error/AppError"));
 const config_1 = __importDefault(require("../config"));
@@ -24,13 +25,9 @@ const uploadToS3 = (_a) => __awaiter(void 0, [_a], void 0, function* (
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 { file, fileName }) {
     var _b;
-    const command = new client_s3_1.PutObjectCommand({
-        Bucket: config_1.default.aws.bucket,
-        Key: fileName,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-        ACL: client_s3_1.ObjectCannedACL.public_read, //access public read
-    });
+    const command = new client_s3_1.PutObjectCommand(Object.assign(Object.assign({ Bucket: config_1.default.aws.bucket, Key: fileName }, (file.buffer
+        ? { Body: file.buffer }
+        : { Body: fs_1.default.createReadStream(file.path), ContentLength: file.size })), { ContentType: file.mimetype, ACL: client_s3_1.ObjectCannedACL.public_read }));
     try {
         const key = yield aws_1.s3Client.send(command);
         if (!key) {

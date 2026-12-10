@@ -49,6 +49,8 @@ const offerSchema = new mongoose_1.Schema({
     offerAcceptedBy: { type: String, enum: offer_constants_1.MADE_BY, default: null },
     isBuyerAddedAuthorizedSigner: { type: Boolean, default: false },
     isSellerAddedAuthorizedSigner: { type: Boolean, default: false },
+    // NEW FLOW: true once the seller submits contract details for this offer (POST /property-contracts with offerId)
+    isContractDetailsSubmitted: { type: Boolean, default: false },
     status: {
         type: String,
         enum: offer_constants_1.OFFER_STATUS_OPTIONS,

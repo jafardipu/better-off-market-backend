@@ -14,7 +14,21 @@ const updateFaqsValidationSchema = zod_1.z.object({
         answer: zod_1.z.string({ required_error: 'Answer is required' }).optional(),
     }),
 });
+const reorderFaqsValidationSchema = zod_1.z.object({
+    body: zod_1.z.object({
+        orders: zod_1.z
+            .array(zod_1.z.object({
+            id: zod_1.z.string({ required_error: 'FAQ id is required' }),
+            order: zod_1.z.coerce.number({
+                required_error: 'order is required',
+                invalid_type_error: 'order must be a number',
+            }),
+        }))
+            .min(1, 'orders must include at least one FAQ'),
+    }),
+});
 exports.faqsValidation = {
     createFaqsValidationSchema,
     updateFaqsValidationSchema,
+    reorderFaqsValidationSchema,
 };

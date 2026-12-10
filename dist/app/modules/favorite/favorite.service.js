@@ -19,6 +19,8 @@ const favorite_models_1 = __importDefault(require("./favorite.models"));
 const AppError_1 = __importDefault(require("../../error/AppError"));
 const properties_models_1 = require("../properties/properties.models");
 const properties_constants_1 = require("../properties/properties.constants");
+// NEW FLOW: buyer activity tracking
+const buyerActivity_utils_1 = require("../buyerActivity/buyerActivity.utils");
 const SAVED_PROPERTY_STATUSES = [
     properties_constants_1.STATUS.active,
     properties_constants_1.STATUS.under_contact,
@@ -40,6 +42,8 @@ const createFavorite = (payload) => __awaiter(void 0, void 0, void 0, function* 
     if (!result) {
         throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'Failed to create favorite');
     }
+    // NEW FLOW: buyer activity tracking (first save; removing a favorite never clears it)
+    void (0, buyerActivity_utils_1.recordBuyerActivity)(result.user, result.property, 'firstSavedAt');
     return result;
 });
 const getAllFavorite = (query) => __awaiter(void 0, void 0, void 0, function* () {

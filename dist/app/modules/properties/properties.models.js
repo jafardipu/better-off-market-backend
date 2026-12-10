@@ -66,15 +66,16 @@ const propertySchema = new mongoose_1.Schema({
         required: true,
     },
     // Basic Information
-    streetAddress: { type: String, required: true },
-    state: { type: String, required: true },
-    city: { type: String, required: true },
-    zipCode: { type: String, required: true },
-    county: { type: String, required: true },
+    streetAddress: { type: String, required: true, trim: true },
+    state: { type: String, required: true, trim: true },
+    city: { type: String, required: true, trim: true },
+    zipCode: { type: String, required: true, trim: true },
+    county: { type: String, required: true, trim: true },
     countyType: { type: String, required: true },
     parcelIds: { type: String, default: null },
     listingPrice: { type: Number, required: true },
     oldListingPrice: { type: Number, default: null },
+    priceDroppedAt: { type: Date, default: null },
     buyItNowPrice: { type: Number, default: null },
     arv: { type: Number, default: null },
     marketingDescription: { type: String, required: true, maxlength: 3000 },
@@ -123,10 +124,16 @@ const propertySchema = new mongoose_1.Schema({
     photos: {
         type: [String],
         required: true,
-        validate: {
-            validator: (v) => v.length >= 5,
-            message: 'Minimum 5 high-res photos required',
-        },
+        validate: [
+            {
+                validator: (v) => v.length >= properties_constants_1.MIN_PROPERTY_PHOTOS,
+                message: 'Minimum 5 high-res photos required',
+            },
+            {
+                validator: (v) => v.length <= properties_constants_1.MAX_PROPERTY_PHOTOS,
+                message: properties_constants_1.MAX_PROPERTY_PHOTOS_MESSAGE,
+            },
+        ],
     },
     documents: {
         type: [
@@ -171,6 +178,10 @@ const propertySchema = new mongoose_1.Schema({
         type: Boolean,
         default: false,
     },
+    // Set by deleteProperty; status is left as it was ("Last status" on the
+    // dashboard's Deleted tab). Older deleted listings have null here.
+    deletedAt: { type: Date, default: null },
+    deletedBy: { type: String, enum: ['seller', 'admin', null], default: null },
 }, {
     timestamps: true,
 });
@@ -185,15 +196,31 @@ propertySchema.statics.GetPropertiesBySeller = function (sellerId) {
         return yield exports.Property.find({ seller: sellerId });
     });
 };
+// Soft delete: every query hides deleted listings unless it opts out with the
+// custom option `includeDeleted` (admin views only):
+//   Property.find(...).setOptions({ includeDeleted: true })
+//   Property.aggregate(...).option({ includeDeleted: true } as any)
+// The option is removed before the query runs, so it never reaches MongoDB.
+// Note: countDocuments is not hooked (see QueryBuilder.countTotal callers).
+const takeIncludeDeleted = (options) => {
+    if (!(options === null || options === void 0 ? void 0 : options.includeDeleted))
+        return false;
+    delete options.includeDeleted;
+    return true;
+};
 propertySchema.pre('find', function (next) {
-    this.where({ isDeleted: false });
+    if (!takeIncludeDeleted(this.getOptions()))
+        this.where({ isDeleted: false });
     next();
 });
 propertySchema.pre('findOne', function (next) {
-    this.where({ isDeleted: false });
+    if (!takeIncludeDeleted(this.getOptions()))
+        this.where({ isDeleted: false });
     next();
 });
 propertySchema.pre('aggregate', function (next) {
+    if (takeIncludeDeleted(this.options))
+        return next();
     const pipeline = this.pipeline();
     const firstStageIsGeoNear = pipeline.length > 0 && Object.prototype.hasOwnProperty.call(pipeline[0], '$geoNear');
     if (firstStageIsGeoNear) {

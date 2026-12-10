@@ -17,11 +17,18 @@ const http_status_1 = __importDefault(require("http-status"));
 const AppError_1 = __importDefault(require("../../error/AppError"));
 const QueryBuilder_1 = __importDefault(require("../../class/builder/QueryBuilder"));
 const offer_constants_1 = require("./offer.constants");
+const offer_party_1 = require("./offer.party");
 const offer_models_1 = require("./offer.models");
 const properties_models_1 = require("../properties/properties.models");
 const properties_constants_1 = require("../properties/properties.constants");
+// OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+// import { generateOfferPdf, generatePropertyPdf } from './offer.utils';
+// OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+// import { Agreement } from '../agreement/agreement.model';
+// NEW FLOW: offer-accept notifications
 const offer_utils_1 = require("./offer.utils");
-const agreement_model_1 = require("../agreement/agreement.model");
+// NEW FLOW: buyer activity tracking
+const buyerActivity_utils_1 = require("../buyerActivity/buyerActivity.utils");
 const mongoose_1 = __importDefault(require("mongoose"));
 const notification_utils_1 = require("../notification/notification.utils");
 const properties_utils_1 = require("../properties/properties.utils");
@@ -29,6 +36,11 @@ const user_models_1 = require("../user/user.models");
 const activityEmail_1 = require("../../utils/activityEmail");
 const config_1 = __importDefault(require("../../config"));
 // Buyer submits the first offer on a property
+// Property.totalOffers counts the listing's offers that are not withdrawn
+// (rejected/accepted still count). createOffer increments it; withdrawOffer and
+// deleteOffer (of a not-yet-withdrawn offer) decrement it. To fix drifted data:
+// npm run recount:property-offers. The $gt guard keeps it from going negative.
+const decrementPropertyOfferCount = (propertyId) => properties_models_1.Property.updateOne({ _id: propertyId, totalOffers: { $gt: 0 } }, { $inc: { totalOffers: -1 } });
 const createOffer = (buyerId, propertyId, terms, supportingDocuments) => __awaiter(void 0, void 0, void 0, function* () {
     const property = yield properties_models_1.Property.findById(propertyId).populate('seller');
     if (!property) {
@@ -66,16 +78,20 @@ const createOffer = (buyerId, propertyId, terms, supportingDocuments) => __await
         ],
     });
     yield properties_models_1.Property.findByIdAndUpdate(propertyId, { $inc: { totalOffers: 1 } });
+    // NEW FLOW: buyer activity tracking (first offer on this listing)
+    void (0, buyerActivity_utils_1.recordBuyerActivity)(buyerId, propertyId, 'firstOfferSubmittedAt', {
+        sellerId: seller._id,
+    });
     const buyer = yield user_models_1.User.findById(buyerId).select('-password');
     const notificationPayload = {
         message: `A Offer received from ${buyer === null || buyer === void 0 ? void 0 : buyer.name} for your property `,
-        description: `Please review the offer for your property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county)} and respond accordingly.`,
+        description: `Please review the offer for your property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode)} and respond accordingly.`,
         userId: seller._id.toString(),
         fcmToken: seller === null || seller === void 0 ? void 0 : seller.fcmToken,
         link: `/user/offers-received/${result._id}`,
     };
     (0, notification_utils_1.sendNotificationMessage)(notificationPayload);
-    const offerAddress = (0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county);
+    const offerAddress = (0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode);
     (0, activityEmail_1.sendActivityEmail)({
         to: seller === null || seller === void 0 ? void 0 : seller.email,
         userName: seller === null || seller === void 0 ? void 0 : seller.name,
@@ -90,8 +106,8 @@ const createOffer = (buyerId, propertyId, terms, supportingDocuments) => __await
     const admin = yield user_models_1.User.GetAdminUser();
     if (admin === null || admin === void 0 ? void 0 : admin._id) {
         const adminNotificationPayload = {
-            message: `A Offer submitted for  property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county)} by ${buyer === null || buyer === void 0 ? void 0 : buyer.name}`,
-            description: `${buyer === null || buyer === void 0 ? void 0 : buyer.name} has  submitted an offer for ${seller === null || seller === void 0 ? void 0 : seller.name} property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county)}.`,
+            message: `A Offer submitted for  property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode)} by ${buyer === null || buyer === void 0 ? void 0 : buyer.name}`,
+            description: `${buyer === null || buyer === void 0 ? void 0 : buyer.name} has  submitted an offer for ${seller === null || seller === void 0 ? void 0 : seller.name} property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode)}.`,
             userId: admin._id.toString(),
             fcmToken: admin === null || admin === void 0 ? void 0 : admin.fcmToken,
             link: `/orders/${result._id}`,
@@ -110,18 +126,21 @@ const counterOffer = (offerId, userId, terms) => __awaiter(void 0, void 0, void 
     if (offer_constants_1.CLOSED_OFFER_STATUSES.includes(offer.status)) {
         throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'This offer is closed and can no longer be countered');
     }
-    const isBuyer = offer.buyer._id.toString() === userId;
-    const isSeller = offer.seller._id.toString() === userId;
-    if (!isBuyer && !isSeller) {
-        throw new AppError_1.default(http_status_1.default.FORBIDDEN, 'You are not a party to this offer');
-    }
-    const actingAs = isBuyer ? 'buyer' : 'seller';
+    const actingAs = (0, offer_party_1.resolveOfferParty)(offer, userId);
     // enforce turn-taking: you can't counter your own still-pending offer
     if (offer.lastActionBy === actingAs) {
+        (0, offer_party_1.logTurnRefusal)('counter', offer, userId, actingAs);
         throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'Waiting for the other party to respond before you can counter again');
     }
     const nextRound = offer.currentRound + 1;
-    const result = yield offer_models_1.Offer.findByIdAndUpdate(offerId, {
+    // Conditional on the state checked above, so two counters sent at the same
+    // time (or a double-click) can't both apply.
+    const result = yield offer_models_1.Offer.findOneAndUpdate({
+        _id: offerId,
+        status: offer.status,
+        lastActionBy: offer.lastActionBy,
+        currentRound: offer.currentRound,
+    }, {
         status: offer_constants_1.OFFER_STATUS.countered,
         currentRound: nextRound,
         lastActionBy: actingAs,
@@ -130,18 +149,27 @@ const counterOffer = (offerId, userId, terms) => __awaiter(void 0, void 0, void 
             history: Object.assign(Object.assign({}, terms), { status: offer_constants_1.OFFER_STATUS.countered, round: nextRound, madeBy: actingAs, madeByUser: userId }),
         },
     }, { new: true, runValidators: true });
+    if (!result) {
+        throw new AppError_1.default(http_status_1.default.CONFLICT, 'This offer was just updated. Reload and try again.');
+    }
     const buyer = offer === null || offer === void 0 ? void 0 : offer.buyer;
     const seller = offer === null || offer === void 0 ? void 0 : offer.seller;
     const property = offer === null || offer === void 0 ? void 0 : offer.property;
+    // NEW FLOW: buyer activity tracking (first counter-offer by either party, recorded for the buyer)
+    if (result) {
+        void (0, buyerActivity_utils_1.recordBuyerActivity)(buyer === null || buyer === void 0 ? void 0 : buyer._id, property === null || property === void 0 ? void 0 : property._id, 'firstNegotiationAt', {
+            sellerId: property === null || property === void 0 ? void 0 : property.seller,
+        });
+    }
     const notificationPayload = {
         message: `A counter offer has been received from ${actingAs} ${actingAs === 'buyer' ? buyer === null || buyer === void 0 ? void 0 : buyer.name : seller === null || seller === void 0 ? void 0 : seller.name}.`,
-        description: `${actingAs === 'buyer' ? buyer === null || buyer === void 0 ? void 0 : buyer.name : seller === null || seller === void 0 ? void 0 : seller.name} has submitted a counter offer for the property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county)}.`,
+        description: `${actingAs === 'buyer' ? buyer === null || buyer === void 0 ? void 0 : buyer.name : seller === null || seller === void 0 ? void 0 : seller.name} has submitted a counter offer for the property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode)}.`,
         userId: actingAs === 'buyer' ? seller._id.toString() : buyer._id.toString(),
         fcmToken: actingAs === 'buyer' ? seller.fcmToken : buyer.fcmToken,
         link: actingAs === 'buyer' ? `/user/offers-received/${offerId}` : `/review-sent-offer?offer=${offerId}`,
     };
     (0, notification_utils_1.sendNotificationMessage)(notificationPayload);
-    const counterAddress = (0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county);
+    const counterAddress = (0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode);
     const recipient = actingAs === 'buyer' ? seller : buyer;
     (0, activityEmail_1.sendActivityEmail)({
         to: recipient === null || recipient === void 0 ? void 0 : recipient.email,
@@ -157,7 +185,7 @@ const counterOffer = (offerId, userId, terms) => __awaiter(void 0, void 0, void 
     const admin = yield user_models_1.User.GetAdminUser();
     const adminNotificationPayload = {
         message: `A new counter offer has been submitted.`,
-        description: `A counter offer has been submitted from ${actingAs} ${actingAs === 'buyer' ? buyer === null || buyer === void 0 ? void 0 : buyer.name : seller === null || seller === void 0 ? void 0 : seller.name} for the property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county)}.`,
+        description: `A counter offer has been submitted from ${actingAs} ${actingAs === 'buyer' ? buyer === null || buyer === void 0 ? void 0 : buyer.name : seller === null || seller === void 0 ? void 0 : seller.name} for the property ${(0, properties_utils_1.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode)}.`,
         userId: (_d = admin._id) === null || _d === void 0 ? void 0 : _d.toString(),
         fcmToken: admin.fcmToken,
     };
@@ -228,7 +256,7 @@ const updateOffer = (offerId, userId, terms) => __awaiter(void 0, void 0, void 0
     if (!offer) {
         throw new AppError_1.default(http_status_1.default.NOT_FOUND, 'Offer not found');
     }
-    if (offer.buyer.toString() !== userId) {
+    if ((0, offer_party_1.resolveOfferParty)(offer, userId) !== 'buyer') {
         throw new AppError_1.default(http_status_1.default.FORBIDDEN, 'Only the buyer who made this offer can edit it');
     }
     if (offer.status !== offer_constants_1.OFFER_STATUS.pending || offer.currentRound !== 1) {
@@ -246,17 +274,19 @@ const deleteOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, funct
     if (!offer) {
         throw new AppError_1.default(http_status_1.default.NOT_FOUND, 'Offer not found');
     }
-    const isParty = offer.buyer.toString() === userId || offer.seller.toString() === userId;
-    if (!isParty) {
-        throw new AppError_1.default(http_status_1.default.FORBIDDEN, 'You are not a party to this offer');
+    (0, offer_party_1.resolveOfferParty)(offer, userId);
+    // Conditional on isDeleted so a repeated or concurrent delete can't decrement
+    // twice (Offer has no findOne hook, so findById above also finds deleted offers).
+    const previous = yield offer_models_1.Offer.findOneAndUpdate({ _id: offerId, isDeleted: false }, { isDeleted: true, status: offer_constants_1.OFFER_STATUS.withdrawn });
+    // A withdrawn offer was already taken off the count by withdrawOffer.
+    if (previous && previous.status !== offer_constants_1.OFFER_STATUS.withdrawn) {
+        yield decrementPropertyOfferCount(offer.property);
     }
-    const result = yield offer_models_1.Offer.findByIdAndUpdate(offerId, { isDeleted: true, status: offer_constants_1.OFFER_STATUS.withdrawn }, { new: true });
-    yield properties_models_1.Property.findByIdAndUpdate(offer.property, { $inc: { totalOffers: -1 } });
-    return result;
+    return offer_models_1.Offer.findById(offerId);
 });
 // Seller accepts the current terms on the table
 const acceptOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c, _d;
+    var _a, _b, _c;
     const session = yield mongoose_1.default.startSession();
     try {
         session.startTransaction();
@@ -271,38 +301,70 @@ const acceptOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, funct
         if (offer_constants_1.CLOSED_OFFER_STATUSES.includes(offer.status)) {
             throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'This offer is already closed or on process');
         }
-        yield properties_models_1.Property.findOneAndUpdate({ _id: offer.property._id }, { status: properties_constants_1.STATUS.under_contact }, { session });
-        const offerAcceptedBy = ((_b = (_a = offer === null || offer === void 0 ? void 0 : offer.buyer) === null || _a === void 0 ? void 0 : _a._id) === null || _b === void 0 ? void 0 : _b.toString()) === userId ? 'buyer' : 'seller';
-        // PDF generation happens outside the DB transaction (it's not a DB write),
-        // but if it throws, the catch block below still aborts before any writes commit
-        const [agreementMainDoc, propertyAgreementDoc] = yield Promise.all([
-            (0, offer_utils_1.generateOfferPdf)(offer),
-            (0, offer_utils_1.generatePropertyPdf)(offer),
-        ]);
+        // OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+        // (NEW FLOW: the property becomes "Under Contract" only when the seller submits contract details via POST /property-contracts.)
+        // await Property.findOneAndUpdate(
+        //   { _id: offer.property._id },
+        //   { status: STATUS.under_contact },
+        //   { session },
+        // )
+        const offerAcceptedBy = (0, offer_party_1.resolveOfferParty)(offer, userId);
+        // you can only accept terms the OTHER party proposed
+        if (offer.lastActionBy === offerAcceptedBy) {
+            (0, offer_party_1.logTurnRefusal)('accept', offer, userId, offerAcceptedBy);
+            throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'You cannot accept your own offer — wait for the other party to respond');
+        }
+        // OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+        // // PDF generation happens outside the DB transaction (it's not a DB write),
+        // // but if it throws, the catch block below still aborts before any writes commit
+        // const [agreementMainDoc, propertyAgreementDoc] = await Promise.all([
+        //   generateOfferPdf(offer),
+        //   generatePropertyPdf(offer),
+        // ]);
         const result = yield offer_models_1.Offer.findByIdAndUpdate(offerId, { status: offer_constants_1.OFFER_STATUS.accepted, offerAcceptedBy }, { new: true, session });
-        yield agreement_model_1.Agreement.create([
-            {
-                offer: offer._id,
-                property: offer.property._id,
-                buyer: offer.buyer._id,
-                seller: offer.seller._id,
-                agreementMainDoc,
-                propertyAgreementDoc,
-            },
-        ], { session });
-        // ======= notification logic =======
-        const buyer = offer === null || offer === void 0 ? void 0 : offer.buyer;
-        const seller = offer === null || offer === void 0 ? void 0 : offer.seller;
-        const property = offer === null || offer === void 0 ? void 0 : offer.property;
-        const notificationPayload = {
-            message: offerAcceptedBy === 'seller' ? `Your offer has been accepted by seller. Please add your authorized signer` : `Your offer has been accepted by buyer. Please add your authorized signer`,
-            description: `The offer has been accepted by ${offerAcceptedBy === 'seller' ? "buyer" : "seller"} ${seller === null || seller === void 0 ? void 0 : seller.name} for the property  ${property === null || property === void 0 ? void 0 : property.streetAddress}, ${property === null || property === void 0 ? void 0 : property.city}, ${property === null || property === void 0 ? void 0 : property.state}, ${property === null || property === void 0 ? void 0 : property.zipCode}, ${property === null || property === void 0 ? void 0 : property.county}.`,
-            userId: offerAcceptedBy === 'seller' ? (_c = buyer === null || buyer === void 0 ? void 0 : buyer._id) === null || _c === void 0 ? void 0 : _c.toString() : (_d = seller === null || seller === void 0 ? void 0 : seller._id) === null || _d === void 0 ? void 0 : _d.toString(),
-            fcmToken: offerAcceptedBy === 'seller' ? buyer === null || buyer === void 0 ? void 0 : buyer.fcmToken : seller === null || seller === void 0 ? void 0 : seller.fcmToken,
-            link: offerAcceptedBy === 'seller' ? `/review-sent-offer?offer=${offer === null || offer === void 0 ? void 0 : offer._id}` : `/user/offers-received/${offer === null || offer === void 0 ? void 0 : offer._id}`,
-        };
-        (0, notification_utils_1.sendNotificationMessage)(notificationPayload);
+        // OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+        // await Agreement.create(
+        //   [
+        //     {
+        //       offer: offer._id,
+        //       property: offer.property._id,
+        //       buyer: offer.buyer._id,
+        //       seller: offer.seller._id,
+        //       agreementMainDoc,
+        //       propertyAgreementDoc,
+        //     },
+        //   ],
+        //   { session },
+        //
+        // );
+        // OLD FLOW (contracts / e-signing) — disabled for now on attorney advice.
+        // // ======= notification logic =======
+        // const buyer = offer?.buyer as any;
+        // const seller = offer?.seller as any;
+        // const property = offer?.property as any;
+        //
+        // const notificationPayload = {
+        //   message: offerAcceptedBy === 'seller' ? `Your offer has been accepted by seller. Please add your authorized signer` : `Your offer has been accepted by buyer. Please add your authorized signer`,
+        //   description: `The offer has been accepted by ${offerAcceptedBy === 'seller' ? "buyer" : "seller"} ${seller?.name} for the property  ${property?.streetAddress}, ${property?.city}, ${property?.state}, ${property?.zipCode}, ${property?.county}.`,
+        //   userId: offerAcceptedBy === 'seller' ? buyer?._id?.toString() : seller?._id?.toString(),
+        //   fcmToken: offerAcceptedBy === 'seller' ? buyer?.fcmToken : seller?.fcmToken,
+        //   link: offerAcceptedBy === 'seller' ? `/review-sent-offer?offer=${offer?._id}` : `/user/offers-received/${offer?._id}`,
+        // };
+        //
+        // sendNotificationMessage(notificationPayload);
         yield session.commitTransaction();
+        // NEW FLOW: accept notifications, sent only after the accept is committed.
+        // In-app: always the buyer; the seller too when the buyer clicked Accept.
+        // Email: both parties, with the accepted terms.
+        // notifyOfferAccepted never throws, so the response doesn't wait on it or fail with it.
+        void (0, offer_utils_1.notifyOfferAccepted)({
+            offerId: offer._id.toString(),
+            acceptedBy: offerAcceptedBy,
+            buyer: offer.buyer,
+            seller: offer.seller,
+            property: offer.property,
+            terms: (_c = (_b = (_a = offer.currentTerms) === null || _a === void 0 ? void 0 : _a.toObject) === null || _b === void 0 ? void 0 : _b.call(_a)) !== null && _c !== void 0 ? _c : offer.currentTerms,
+        });
         return result;
     }
     catch (error) {
@@ -315,7 +377,7 @@ const acceptOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, funct
 });
 // Either party rejects the current terms on the table, closing the thread
 const rejectOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c, _d;
+    var _a, _b;
     const offer = yield offer_models_1.Offer.findById(offerId)
         .populate('property')
         .populate('buyer')
@@ -323,19 +385,15 @@ const rejectOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, funct
     if (!offer) {
         throw new AppError_1.default(http_status_1.default.NOT_FOUND, 'Offer not found');
     }
-    const isBuyer = offer.buyer._id.toString() === userId;
-    const isSeller = offer.seller._id.toString() === userId;
-    const offerRejectedBy = ((_b = (_a = offer === null || offer === void 0 ? void 0 : offer.buyer) === null || _a === void 0 ? void 0 : _a._id) === null || _b === void 0 ? void 0 : _b.toString()) === userId ? 'buyer' : 'seller';
-    if (!isBuyer && !isSeller) {
-        throw new AppError_1.default(http_status_1.default.FORBIDDEN, 'You are not a party to this offer');
-    }
+    const actingAs = (0, offer_party_1.resolveOfferParty)(offer, userId);
+    const offerRejectedBy = actingAs;
     if (offer_constants_1.CLOSED_OFFER_STATUSES.includes(offer.status)) {
         throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'This offer is already closed');
     }
-    const actingAs = isBuyer ? 'buyer' : 'seller';
     // you can only reject terms the OTHER party proposed —
     // rejecting your own pending offer is a withdrawal, not a rejection
     if (offer.lastActionBy === actingAs) {
+        (0, offer_party_1.logTurnRefusal)('reject', offer, userId, actingAs);
         throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'You cannot reject your own pending offer — withdraw it instead');
     }
     const result = yield offer_models_1.Offer.findByIdAndUpdate(offerId, { status: offer_constants_1.OFFER_STATUS.rejected }, { new: true });
@@ -345,35 +403,87 @@ const rejectOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, funct
     const property = offer === null || offer === void 0 ? void 0 : offer.property;
     const notificationPayload = {
         message: offerRejectedBy === 'seller' ? `Your offer has been rejected by seller. ` : `Your offer has been rejected by buyer. `,
-        description: `The offer has been rejected by ${offerRejectedBy === 'seller' ? "seller" : "buyer"} ${offerRejectedBy === 'seller' ? seller === null || seller === void 0 ? void 0 : seller.name : buyer === null || buyer === void 0 ? void 0 : buyer.name} for the property  ${property === null || property === void 0 ? void 0 : property.streetAddress}, ${property === null || property === void 0 ? void 0 : property.city}, ${property === null || property === void 0 ? void 0 : property.state}, ${property === null || property === void 0 ? void 0 : property.zipCode}, ${property === null || property === void 0 ? void 0 : property.county}.`,
-        userId: offerRejectedBy === 'seller' ? (_c = buyer === null || buyer === void 0 ? void 0 : buyer._id) === null || _c === void 0 ? void 0 : _c.toString() : (_d = seller === null || seller === void 0 ? void 0 : seller._id) === null || _d === void 0 ? void 0 : _d.toString(),
+        description: `The offer has been rejected by ${offerRejectedBy === 'seller' ? "seller" : "buyer"} ${offerRejectedBy === 'seller' ? seller === null || seller === void 0 ? void 0 : seller.name : buyer === null || buyer === void 0 ? void 0 : buyer.name} for the property  ${property === null || property === void 0 ? void 0 : property.streetAddress}, ${property === null || property === void 0 ? void 0 : property.city}, ${property === null || property === void 0 ? void 0 : property.state}, ${property === null || property === void 0 ? void 0 : property.zipCode}.`,
+        userId: offerRejectedBy === 'seller' ? (_a = buyer === null || buyer === void 0 ? void 0 : buyer._id) === null || _a === void 0 ? void 0 : _a.toString() : (_b = seller === null || seller === void 0 ? void 0 : seller._id) === null || _b === void 0 ? void 0 : _b.toString(),
         fcmToken: offerRejectedBy === 'seller' ? buyer === null || buyer === void 0 ? void 0 : buyer.fcmToken : seller === null || seller === void 0 ? void 0 : seller.fcmToken,
         link: offerRejectedBy === 'seller' ? `/review-sent-offer?offer=${offer === null || offer === void 0 ? void 0 : offer._id}` : `/user/offers-received/${offer === null || offer === void 0 ? void 0 : offer._id}`,
     };
     (0, notification_utils_1.sendNotificationMessage)(notificationPayload);
     return result;
 });
-// The party who currently has an offer on the table pulls it back —
-// only allowed while the offer is still pending (i.e. no counter has been made yet)
+// The party whose terms are on the table (an offer or a counter) pulls them
+// back. This closes the whole negotiation; the buyer may then make a new offer.
 const withdrawOffer = (offerId, userId) => __awaiter(void 0, void 0, void 0, function* () {
-    const offer = yield offer_models_1.Offer.findById(offerId);
+    var _a, _b;
+    const offer = yield offer_models_1.Offer.findById(offerId)
+        .populate('property')
+        .populate('buyer')
+        .populate('seller');
     if (!offer) {
         throw new AppError_1.default(http_status_1.default.NOT_FOUND, 'Offer not found');
     }
-    const isBuyer = offer.buyer.toString() === userId;
-    const isSeller = offer.seller.toString() === userId;
-    if (!isBuyer && !isSeller) {
-        throw new AppError_1.default(http_status_1.default.FORBIDDEN, 'You are not a party to this offer');
+    const buyer = offer.buyer;
+    const seller = offer.seller;
+    const property = offer.property;
+    const actingAs = (0, offer_party_1.resolveOfferParty)(offer, userId);
+    if (offer_constants_1.CLOSED_OFFER_STATUSES.includes(offer.status)) {
+        throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'This offer is closed and can no longer be withdrawn');
     }
-    if (offer.status !== offer_constants_1.OFFER_STATUS.pending) {
-        throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'Only a pending offer can be withdrawn');
-    }
-    const actingAs = isBuyer ? 'buyer' : 'seller';
     // you can only withdraw terms YOU proposed
     if (offer.lastActionBy !== actingAs) {
+        (0, offer_party_1.logTurnRefusal)('withdraw', offer, userId, actingAs);
         throw new AppError_1.default(http_status_1.default.BAD_REQUEST, 'You can only withdraw your own offer');
     }
-    const result = yield offer_models_1.Offer.findByIdAndUpdate(offerId, { status: offer_constants_1.OFFER_STATUS.withdrawn }, { new: true });
+    const update = { status: offer_constants_1.OFFER_STATUS.withdrawn };
+    const lastIndex = ((_b = (_a = offer.history) === null || _a === void 0 ? void 0 : _a.length) !== null && _b !== void 0 ? _b : 0) - 1;
+    if (lastIndex >= 0) {
+        update[`history.${lastIndex}.status`] = offer_constants_1.OFFER_STATUS.withdrawn;
+    }
+    // Only applies if nobody acted meanwhile: accept/reject change the status and
+    // a counter by the other party flips lastActionBy (and is the only thing that
+    // adds history), so lastIndex still points at the latest entry.
+    const result = yield offer_models_1.Offer.findOneAndUpdate({
+        _id: offerId,
+        status: offer.status,
+        lastActionBy: actingAs,
+    }, update, { new: true });
+    if (!result) {
+        throw new AppError_1.default(http_status_1.default.CONFLICT, 'This offer was just updated by the other party. Reload and try again.');
+    }
+    // Withdrawn offers don't count toward the listing's totalOffers. The
+    // conditional update above succeeds only once, so this runs once per offer.
+    yield decrementPropertyOfferCount(property._id);
+    // ======= notify the other party =======
+    const address = (0, properties_utils_1.propertyAddress)(property === null || property === void 0 ? void 0 : property.streetAddress, property === null || property === void 0 ? void 0 : property.city, property === null || property === void 0 ? void 0 : property.state, property === null || property === void 0 ? void 0 : property.zipCode);
+    const withdrawnBySeller = actingAs === 'seller';
+    const actor = withdrawnBySeller ? seller : buyer;
+    const recipient = withdrawnBySeller ? buyer : seller;
+    const what = withdrawnBySeller ? 'counter offer' : 'offer';
+    const link = withdrawnBySeller
+        ? `/review-sent-offer?offer=${offerId}`
+        : `/user/offers-received/${offerId}`;
+    if (recipient === null || recipient === void 0 ? void 0 : recipient._id) {
+        void (0, notification_utils_1.sendNotificationMessage)({
+            message: `${actor === null || actor === void 0 ? void 0 : actor.name} withdrew their ${what}`,
+            description: `${actor === null || actor === void 0 ? void 0 : actor.name} has withdrawn their ${what} on ${address}.`,
+            userId: recipient._id.toString(),
+            fcmToken: recipient.fcmToken,
+            link,
+        }).catch((error) => {
+            console.error('Failed to notify about withdrawn offer:', error);
+        });
+    }
+    (0, activityEmail_1.sendActivityEmail)({
+        to: recipient === null || recipient === void 0 ? void 0 : recipient.email,
+        userName: recipient === null || recipient === void 0 ? void 0 : recipient.name,
+        subject: 'An offer was withdrawn',
+        title: 'Offer Withdrawn',
+        body: `${actor === null || actor === void 0 ? void 0 : actor.name} has withdrawn their ${what}. This negotiation is now closed.`,
+        detailLabel: 'Property',
+        detailValue: address,
+        actionUrl: `${config_1.default.client_Url}${link}`,
+        actionLabel: 'View Offer',
+    });
     return result;
 });
 exports.offerService = {

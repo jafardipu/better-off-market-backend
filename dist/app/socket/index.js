@@ -21,21 +21,23 @@ const seenMessages_handlers_1 = __importDefault(require("./handlers/seenMessages
 const sendMessage_handlers_1 = __importDefault(require("./handlers/sendMessage.handlers"));
 const getReceiverId_1 = __importDefault(require("./services/getReceiverId"));
 const onlineUsers_1 = require("./utils/onlineUsers");
+const io_1 = require("./utils/io");
 const handleTyping = (io, socket, chatId, isTyping) => __awaiter(void 0, void 0, void 0, function* () {
+    if (!chatId)
+        return;
     const receiverId = yield (0, getReceiverId_1.default)(chatId, socket.data.userId);
     if (!receiverId)
         return;
-    const receiverSocketId = (0, onlineUsers_1.getSocketIdByUserId)(receiverId);
-    if (!receiverSocketId)
-        return;
-    // namespaced per-chat, matches frontend's `typing::${chatId}` listener
-    io.to(receiverSocketId).emit(`typing::${chatId}`, {
+    // namespaced per-chat, matches frontend's `typing::${chatId}` listener;
+    // the receiver's room reaches all their tabs/devices
+    io.to(receiverId).emit(`typing::${chatId}`, {
         userId: socket.data.userId,
         isTyping,
     });
 });
 const initializeSocket = (server) => __awaiter(void 0, void 0, void 0, function* () {
     const io = new socket_io_1.Server(server, { cors: { origin: '*' } });
+    (0, io_1.setIO)(io);
     io.use(auth_socket_1.socketAuthMiddleware);
     io.on('connection', (socket) => __awaiter(void 0, void 0, void 0, function* () {
         var _a;
@@ -45,22 +47,21 @@ const initializeSocket = (server) => __awaiter(void 0, void 0, void 0, function*
             socket.disconnect();
             return;
         }
-        // console.log(`✅ Connected: userId=${userId} socketId=${socket.id}`);
-        (0, onlineUsers_1.setUserSocket)(userId, socket.id);
+        // Every push to a user goes to the room named after their userId, which
+        // holds all their sockets; socket.io removes the socket on disconnect.
+        socket.join(userId);
+        (0, onlineUsers_1.addUserSocket)(userId, socket.id);
         (0, onlineUser_handlers_1.broadcastOnlineUsers)(io); // auto-broadcast — frontend never asks explicitly
-        socket.on('message_page', (payload, callback) => (0, massagePage_handlers_1.default)(io, payload, userId, callback));
-        socket.on('my_chat_list', (payload, callback) => (0, chatList_handlers_1.default)(io, socket.data, payload, callback));
-        socket.on('seen', ({ chatId }, callback) => (0, seenMessages_handlers_1.default)(io, chatId, socket.data, callback));
+        socket.on('message_page', (payload, callback) => (0, massagePage_handlers_1.default)(socket, payload, userId, callback));
+        socket.on('my_chat_list', (payload, callback) => (0, chatList_handlers_1.default)(socket, payload, callback));
+        socket.on('seen', (payload, callback) => (0, seenMessages_handlers_1.default)(io, payload === null || payload === void 0 ? void 0 : payload.chatId, socket.data, callback));
         socket.on('send_message', (payload, callback) => (0, sendMessage_handlers_1.default)(io, payload, socket.data, callback));
         // single unified event, matches frontend's { chatId, isTyping } payload
-        socket.on('typing', ({ chatId, isTyping }) => handleTyping(io, socket, chatId, isTyping).catch((err) => console.error('typing error:', err)));
+        socket.on('typing', (payload) => handleTyping(io, socket, payload === null || payload === void 0 ? void 0 : payload.chatId, Boolean(payload === null || payload === void 0 ? void 0 : payload.isTyping)).catch((err) => console.error('typing error:', err)));
         socket.on('disconnect', () => {
-            const uid = (0, onlineUsers_1.getUserIdBySocketId)(socket.id);
-            if (uid) {
-                (0, onlineUsers_1.removeUserSocket)(uid, socket.id);
-                (0, onlineUser_handlers_1.broadcastOnlineUsers)(io); // also update everyone when someone goes offline
-                // console.log(`❌ Disconnected: userId=${uid} socketId=${socket.id}`);
-            }
+            // Only this socket goes; the user stays online while another remains.
+            (0, onlineUsers_1.removeUserSocket)(userId, socket.id);
+            (0, onlineUser_handlers_1.broadcastOnlineUsers)(io); // also update everyone when someone goes offline
         });
     }));
     return io;

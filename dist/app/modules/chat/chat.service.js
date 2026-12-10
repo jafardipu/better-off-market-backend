@@ -18,8 +18,21 @@ const message_model_1 = require("../message/message.model");
 const QueryBuilder_1 = __importDefault(require("../../class/builder/QueryBuilder"));
 const AppError_1 = __importDefault(require("../../error/AppError"));
 const http_status_1 = __importDefault(require("http-status"));
+const user_models_1 = require("../user/user.models");
+const user_constants_1 = require("../user/user.constants");
+// Every role other than a regular user is an admin role.
+const ADMIN_ROLES = Object.values(user_constants_1.USER_ROLE).filter((role) => role !== user_constants_1.USER_ROLE.user);
+// Admin "Conversations" page: only chats between two regular users. An admin's
+// own direct chats belong to the dashboard's Messages page (socket events).
 const getAllConversations = (query) => __awaiter(void 0, void 0, void 0, function* () {
-    const chatQuery = new QueryBuilder_1.default(chat_model_1.Chat.find().populate('participants', 'name profile'), query)
+    // Ids of every account with an admin role. Read from the raw collection so
+    // soft-deleted admins are included too (User's find hook would hide them).
+    const adminIds = yield user_models_1.User.collection.distinct('_id', {
+        role: { $in: ADMIN_ROLES },
+    });
+    // The filter is part of the query itself, so pagination and countTotal()
+    // (which reuses the query's filter) only ever see user-to-user chats.
+    const chatQuery = new QueryBuilder_1.default(chat_model_1.Chat.find({ participants: { $nin: adminIds } }).populate('participants', 'name profile'), query)
         .paginate()
         .sort()
         .fields();

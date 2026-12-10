@@ -12,6 +12,7 @@ const validateRequest_1 = __importDefault(require("../../middleware/validateRequ
 const faqs_validation_1 = require("./faqs.validation");
 const router = (0, express_1.Router)();
 router.post('/', (0, auth_1.default)(user_constants_1.USER_ROLE.admin), (0, validateRequest_1.default)(faqs_validation_1.faqsValidation.createFaqsValidationSchema), faqs_controller_1.faqsController.createFaqs);
+router.patch('/reorder', (0, auth_1.default)(user_constants_1.USER_ROLE.admin), (0, validateRequest_1.default)(faqs_validation_1.faqsValidation.reorderFaqsValidationSchema), faqs_controller_1.faqsController.reorderFaqs);
 router.patch('/:id', (0, auth_1.default)(user_constants_1.USER_ROLE.admin), (0, validateRequest_1.default)(faqs_validation_1.faqsValidation.updateFaqsValidationSchema), faqs_controller_1.faqsController.updateFaqs);
 router.delete('/:id', (0, auth_1.default)(user_constants_1.USER_ROLE.admin), faqs_controller_1.faqsController.deleteFaqs);
 router.get('/:id', faqs_controller_1.faqsController.getFaqsById);

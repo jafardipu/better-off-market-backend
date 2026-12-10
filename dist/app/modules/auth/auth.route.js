@@ -17,6 +17,8 @@ const router = (0, express_1.Router)();
 //   authControllers.googleLogin,
 // );
 router.post('/login', (0, validateRequest_1.default)(auth_validation_1.authValidation.loginZodValidationSchema), auth_controller_1.authControllers.login);
+// No auth: must work even when the access token has expired.
+router.post('/logout', auth_controller_1.authControllers.logout);
 router.post('/refresh-token', (0, validateRequest_1.default)(auth_validation_1.authValidation.refreshTokenValidationSchema), auth_controller_1.authControllers.refreshToken);
 router.patch('/change-password', (0, auth_1.default)(user_constants_1.USER_ROLE.super_admin, user_constants_1.USER_ROLE.sub_admin, user_constants_1.USER_ROLE.admin, user_constants_1.USER_ROLE.user), auth_controller_1.authControllers.changePassword);
 router.patch('/forgot-password', auth_controller_1.authControllers.forgotPassword);

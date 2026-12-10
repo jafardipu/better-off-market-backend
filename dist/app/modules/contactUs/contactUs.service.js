@@ -13,6 +13,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.contactUsService = void 0;
+const greetingName_1 = require("../../utils/greetingName");
 const mailSender_1 = require("../../utils/mailSender");
 const user_constants_1 = require("../user/user.constants");
 const user_models_1 = require("../user/user.models");
@@ -26,7 +27,7 @@ const contactUs = (payload) => __awaiter(void 0, void 0, void 0, function* () {
     const contactEmailPath = path_1.default.join(__dirname, '../../../../public/view/contact_us.html');
     yield (0, mailSender_1.sendEmail)(admin === null || admin === void 0 ? void 0 : admin.email, 'Received a support email from contact us section', fs_1.default
         .readFileSync(contactEmailPath, 'utf8')
-        .replace('{{userName}}', admin === null || admin === void 0 ? void 0 : admin.name)
+        .replace('{{userName}}', (0, greetingName_1.greetingName)(admin === null || admin === void 0 ? void 0 : admin.name, 'Admin'))
         .replace('{{fullName}}', payload.name)
         .replace('{{email}}', payload === null || payload === void 0 ? void 0 : payload.email)
         .replace('{{subject}}', payload === null || payload === void 0 ? void 0 : payload.subject)

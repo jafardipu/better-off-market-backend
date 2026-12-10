@@ -1,7 +1,9 @@
+import { FilterQuery } from 'mongoose';
 import Contents from '../modules/contents/contents.models';
 import Faqs from '../modules/faqs/faqs.models';
 import { STATUS } from '../modules/properties/properties.constants';
 import { Property } from '../modules/properties/properties.models';
+import { IProperty } from '../modules/properties/properties.interface';
 import { USER_ROLE } from '../modules/user/user.constants';
 import { User } from '../modules/user/user.models';
 
@@ -41,13 +43,15 @@ export async function defaultTask() {
 
   // One-time backfill: existing price-dropped listings without priceDroppedAt
   // use updatedAt so they can still rank until the next real reduction.
+  // Cast like getPriceDroppedProperties: Mongoose's filter type doesn't allow
+  // $expr next to field conditions.
   const backfillResult = await Property.updateMany(
     {
       oldListingPrice: { $ne: null },
       status: { $in: [STATUS.active, STATUS.under_contact] },
       $expr: { $gt: ['$oldListingPrice', '$listingPrice'] },
       $or: [{ priceDroppedAt: null }, { priceDroppedAt: { $exists: false } }],
-    },
+    } as FilterQuery<IProperty>,
     [{ $set: { priceDroppedAt: '$updatedAt' } }],
   );
   if (backfillResult.modifiedCount > 0) {

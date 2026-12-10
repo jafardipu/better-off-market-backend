@@ -30,6 +30,16 @@ const NotificationSchema = new mongoose_1.Schema({
         type: String,
         default: '',
     },
+    // Optional: set only by typed notifications; absent on older records.
+    type: {
+        type: String,
+    },
+    title: {
+        type: String,
+    },
+    metadata: {
+        type: mongoose_1.Schema.Types.Mixed,
+    },
     isDeleted: {
         type: Boolean,
         default: false,

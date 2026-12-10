@@ -21,7 +21,35 @@ const createGetInTouch = (0, catchAsync_1.default)((req, res) => __awaiter(void 
     (0, sendResponse_1.default)(res, {
         statusCode: 201,
         success: true,
-        message: 'GetInTouch created successfully',
+        message: 'Subscribed successfully',
+        data: result,
+    });
+}));
+// ---- Public manage link (the token in the URL is the credential) ----
+const getManagedSubscription = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const result = yield getInTouch_service_1.getInTouchService.getManagedSubscription(req.params.token);
+    (0, sendResponse_1.default)(res, {
+        statusCode: 200,
+        success: true,
+        message: 'Subscription preferences fetched successfully',
+        data: result,
+    });
+}));
+const updateManagedSubscription = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const result = yield getInTouch_service_1.getInTouchService.updateManagedSubscription(req.params.token, req.body);
+    (0, sendResponse_1.default)(res, {
+        statusCode: 200,
+        success: true,
+        message: 'Subscription preferences updated successfully',
+        data: result,
+    });
+}));
+const unsubscribeManagedSubscription = (0, catchAsync_1.default)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const result = yield getInTouch_service_1.getInTouchService.unsubscribeManagedSubscription(req.params.token);
+    (0, sendResponse_1.default)(res, {
+        statusCode: 200,
+        success: true,
+        message: 'You have been unsubscribed from BetterOffMarket property alerts',
         data: result,
     });
 }));
@@ -63,6 +91,9 @@ const deleteGetInTouch = (0, catchAsync_1.default)((req, res) => __awaiter(void 
 }));
 exports.getInTouchController = {
     createGetInTouch,
+    getManagedSubscription,
+    updateManagedSubscription,
+    unsubscribeManagedSubscription,
     getAllGetInTouch,
     getGetInTouchById,
     updateGetInTouch,

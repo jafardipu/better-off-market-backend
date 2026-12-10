@@ -71,10 +71,9 @@ const notifyGetInTouchSubscribers = (property, sellerName, notice) => __awaiter(
         extraFields: fieldRow('Buyer Name', 'Not applicable'),
     };
     const replacements = {
-        userName: escapeHtml('there'),
         heading: escapeHtml(emailNotice.heading),
         intro: escapeHtml(emailNotice.intro),
-        propertyAddress: escapeHtml((0, exports.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode, property.county)),
+        propertyAddress: escapeHtml((0, exports.propertyAddress)(property.streetAddress, property.city, property.state, property.zipCode)),
         sellerName: escapeHtml(sellerName),
         extraFields: (_a = emailNotice.extraFields) !== null && _a !== void 0 ? _a : '',
         propertyUrl: escapeHtml(`${config_1.default.client_Url}/properties-list/${property._id}`),
