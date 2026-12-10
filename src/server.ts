@@ -1,4 +1,5 @@
-
+// Must stay first: restores buffer.SlowBuffer on Node 25+ before jsonwebtoken loads.
+import './app/utils/nodeCompat';
 import app from './app';
 import { createServer, type Server } from 'http';
 import colors from 'colors';

@@ -1,3 +1,5 @@
+// Must stay first: restores buffer.SlowBuffer on Node 25+ before jsonwebtoken loads.
+import './app/utils/nodeCompat';
 import dns from 'dns';
 import mongoose from 'mongoose';
 import config from './app/config';

@@ -11,7 +11,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 | Task | Command | Notes |
 |---|---|---|
 | Install | `npm install` | Required first: `npx tsc`/`eslint` fall back to unrelated npx downloads when `node_modules` is missing |
-| Dev server | `npm run dev` | ts-node-dev with `--transpile-only`, so type errors do **not** stop it. Crashes at boot on Node 26 (seen locally): `jsonwebtoken` → `jwa` → `buffer-equal-constant-time` uses the removed `SlowBuffer`; use Node 22 LTS |
+| Dev server | `npm run dev` | ts-node-dev with `--transpile-only`, so type errors do **not** stop it |
 | Type-check | `npx tsc --noEmit` | Clean. The only error you may see is a missing-module error for `firebase.json` when that gitignored file isn't present. `tsconfig` targets `es6` with no `lib`, so ES2022+ APIs such as `Array.prototype.at` fail the server build even if local `@types/node` declares them; avoid them. Mongoose filters that mix `$expr` with field conditions need `as FilterQuery<IProperty>` |
 | Build | `npm run build` | `tsc` → `dist/`. Exits non-zero (but still emits) when `firebase.json` is missing |
 | Run build | `npm run start:prod` | `node dist/server.js`. `npm start` is only `tsc --watch` and does **not** start the server |
@@ -40,6 +40,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 - **`src/app/firebase/firebase.json`** (gitignored). `src/app/utils/firebase.ts` initializes firebase-admin when imported, so the server crashes at boot if this file is missing.
 - **MongoDB with transaction support** (a replica set or Atlas). `acceptOffer` and FAQ reorder use sessions.
 - **Start from the repo root.** The PDF templates (`offer_agreement.pdf`, `ohio_property_agreement.pdf`, `kentuncky_property_agreement.pdf`) are loaded via `process.cwd()`.
+- **Node 25+ (the VPS runs Node 26):** `buffer.SlowBuffer` was removed, and `buffer-equal-constant-time` (via `jsonwebtoken` and `firebase-admin` → `jws` → `jwa`; no fixed release exists) reads it at load, crashing at boot. `src/app/utils/nodeCompat.ts` aliases it to `Buffer` and must stay the **first import** of every entry point (`server.ts`, `seed.ts`; add it to any new entry point that loads jwt or firebase). Test harnesses that load modules directly need the same shim.
 - **Startup order** (`src/server.ts`): connect Mongo → `defaultTask()` → Socket.IO on `SOCKET_PORT` → HTTP on `PORT`/`IP`.
   - `defaultTask()` creates a default admin user and a `Contents` doc if missing, and runs one-time data backfills.
   - Because `defaultTask()` runs on every boot, any migration added there must be idempotent.
