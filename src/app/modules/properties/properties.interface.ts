@@ -61,16 +61,16 @@ export interface IProperty {
     // Major Components & Ages
     roofMaterial?: string;
     roofMaterialOther?: string;
-    roofAge?: number;
+    roofAge?: number | null; // null/missing = not given, 0 = New
     heatingSystem?: string;
     heatingSystemOther?: string;
-    heatingAge?: number;
+    heatingAge?: number | null; // null/missing = not given, 0 = New
     cooling?: string;
     coolingOther?: string;
-    coolingAge?: number;
+    coolingAge?: number | null; // null/missing = not given, 0 = New
     waterHeating?: string;
     waterHeatingOther?: string;
-    waterHeatingAge?: number;
+    waterHeatingAge?: number | null; // null/missing = not given, 0 = New
     water?: string;
     waterOther?: string;
     sewer?: string;

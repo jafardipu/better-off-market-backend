@@ -7,6 +7,7 @@ import {
     MAX_PROPERTY_PHOTOS,
     MAX_PROPERTY_PHOTOS_MESSAGE,
 } from './properties.constants';
+import { componentAgeValidationFields } from './properties.ages';
 
 
 const locationSchema = z.object({
@@ -68,14 +69,12 @@ const createPropertyValidationSchema = z
                 }),
 
             // Major Components & Ages
+            // Ages: null/blank = not given (cleared on update), 0 = New
+            ...componentAgeValidationFields,
             roofMaterial: z.string().optional(),
-            roofAge: z.coerce.number().optional(),
             heatingSystem: z.string().optional(),
-            heatingAge: z.coerce.number().optional(),
             cooling: z.string().optional(),
-            coolingAge: z.coerce.number().optional(),
             waterHeating: z.string().optional(),
-            waterHeatingAge: z.coerce.number().optional(),
             water: z.string().optional(),
             sewer: z.string().optional(),
             foundation: z.string().optional(),
@@ -158,7 +157,8 @@ const updatePropertyValidationSchema = z.object({
         county: z.string().optional(),
         parcelIds: z.string().nullish(),
         listingPrice: z.coerce.number().positive().optional(),
-        oldListingPrice: z.coerce.number().positive().optional(),
+        // Accepted but ignored: the server computes the price-drop fields.
+        oldListingPrice: z.coerce.number().positive().nullish(),
         priceDroppedAt: z.coerce.date().nullish(),
         buyItNowPrice: z.coerce.number().optional(),
         arv: z.coerce.number().optional(),
@@ -167,6 +167,8 @@ const updatePropertyValidationSchema = z.object({
         specifications: z
             .record(z.string(), z.union([z.string(), z.number()]))
             .optional(),
+        // Major Components ages: null/blank clears the age, 0 = New
+        ...componentAgeValidationFields,
         hasHoa: z.enum(['yes', 'no']).optional(),
         hoaAmount: z.coerce.number().optional(),
         hoaFrequency: z.enum(['Monthly', 'Quarterly', 'Annually']).optional(),

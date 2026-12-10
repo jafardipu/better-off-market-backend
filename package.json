@@ -22,6 +22,8 @@
     "clean:street-addresses": "node -r ts-node/register/transpile-only src/scripts/cleanStreetAddresses.ts",
     "report:orphan-buyer-activity": "node -r ts-node/register/transpile-only src/scripts/reportOrphanBuyerActivity.ts",
     "delete:orphan-buyer-activity": "node -r ts-node/register/transpile-only src/scripts/deleteOrphanBuyerActivity.ts",
+    "clear:zero-component-ages": "node -r ts-node/register/transpile-only src/scripts/clearZeroComponentAges.ts",
+    "fix:lost-price-drops": "node -r ts-node/register/transpile-only src/scripts/fixLostPriceDrops.ts",
     "prepare": "husky"
   },
   "author": "Jafar Uddin Dipu",

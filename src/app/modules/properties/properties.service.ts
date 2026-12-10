@@ -30,6 +30,7 @@ import { getIO } from '../../socket/utils/io';
 import { pushChatLists } from '../../socket/handlers/chatList.handlers';
 // NEW FLOW: buyer activity tracking
 import { recordBuyerActivity } from '../buyerActivity/buyerActivity.utils';
+import { takeClearedComponentAges } from './properties.ages';
 
 
 
@@ -49,7 +50,12 @@ const createProperty = async (payload: IProperty) => {
   delete (payload as Partial<IProperty>).isDeleted;
   delete (payload as Partial<IProperty>).deletedAt;
   delete (payload as Partial<IProperty>).deletedBy;
+  // A new listing has no price drop (a client can't fake one).
+  delete (payload as Partial<IProperty>).oldListingPrice;
+  delete (payload as Partial<IProperty>).priceDroppedAt;
   assertStreetOnly(payload.streetAddress, payload);
+  // A blank age (null) is simply not saved; 0 means "New".
+  takeClearedComponentAges(payload as unknown as Record<string, unknown>);
   const result = await Property.create(payload);
   if (!result) {
     throw new AppError(httpStatus.BAD_REQUEST, 'Property creation failed');
@@ -274,14 +280,23 @@ const getAllPropertiesForWeb = async (query: PropertySearchQuery) => {
 };
 
 const getPriceDroppedProperties = async (query: Record<string, unknown>) => {
+  // Every property type; only publicly visible listings (the public list's
+  // default statuses). isDeleted is named so meta.total (countDocuments,
+  // which the soft-delete hook doesn't cover) skips deleted listings.
   const filter: FilterQuery<IProperty> = {
+    isDeleted: false,
     oldListingPrice: { $ne: null },
     status: { $in: [STATUS.active, STATUS.under_contact] },
     $expr: { $gt: ['$oldListingPrice', '$listingPrice'] },
   } as FilterQuery<IProperty>;
 
   // Always rank by most recent reduction; ignore client sort (e.g. -createdAt).
-  const { sort: _ignoredSort, ...restQuery } = query;
+  // status/isDeleted from the query would replace the rules above (filter()
+  // merges query keys into the find), so they are dropped too.
+  const restQuery = { ...query };
+  delete restQuery.sort;
+  delete restQuery.status;
+  delete restQuery.isDeleted;
 
   const propertyQuery = new QueryBuilder(
     Property.find(filter).sort({ priceDroppedAt: -1, updatedAt: -1 }),
@@ -472,6 +487,10 @@ const PROTECTED_PROPERTY_FIELDS = [
   'totalRsvp',
   'createdAt',
   'updatedAt',
+  // Price-drop fields are server-kept: updateProperty computes them from the
+  // saved price (web, dashboard and app each sent something different).
+  'oldListingPrice',
+  'priceDroppedAt',
 ] as const;
 
 const updateProperty = async (
@@ -545,23 +564,47 @@ const updateProperty = async (
   const isPublicListing =
     existing.status === STATUS.active || existing.status === STATUS.under_contact;
 
+  // Price drops, the same for every client and property type: a lower price
+  // records the saved price as oldListingPrice (web badge, strikethrough,
+  // /properties/price-dropped); a price at or above oldListingPrice is no
+  // longer a drop, so both drop fields are cleared. A raise that stays below
+  // oldListingPrice keeps the drop.
+  const unset: Record<string, 1> = {};
+  const savedOldPrice =
+    existing.oldListingPrice == null ? null : Number(existing.oldListingPrice);
   if (priceReduced) {
+    payload.oldListingPrice = Number(previousPrice);
     payload.priceDroppedAt = new Date();
-    // The dashboard's Edit listing form doesn't send oldListingPrice (the
-    // seller's price dialog does); record it so the drop shows on
-    // /properties/price-dropped like a dialog price drop.
-    if (isAdmin && payload.oldListingPrice === undefined) {
-      payload.oldListingPrice = Number(previousPrice);
-    }
+  } else if (priceChanged && savedOldPrice !== null && nextPrice >= savedOldPrice) {
+    unset.oldListingPrice = 1;
+    unset.priceDroppedAt = 1;
   }
 
-  // A status change only applies if nobody else changed the status since it
-  // was checked above (e.g. two admins, or the seller's contract form).
-  const result = await Property.findOneAndUpdate(
-    statusChanging ? { _id: id, status: existing.status } : { _id: id },
-    payload,
-    { new: true, runValidators: true },
-  );
+  // A blank (null) Major Components age clears the stored age, so a seller
+  // can go back from "New" (0) to no age.
+  for (const field of takeClearedComponentAges(payload as Record<string, unknown>)) {
+    unset[field] = 1;
+  }
+  // Mongoose puts the plain fields in $set next to this $unset.
+  const update = Object.keys(unset).length ? { ...payload, $unset: unset } : payload;
+
+  // A status or price change only applies if nobody else changed it since it
+  // was read above (e.g. two admins, or the seller's contract form), so the
+  // drop is always computed from the price it replaces.
+  const filter: Record<string, unknown> = { _id: id };
+  if (statusChanging) filter.status = existing.status;
+  if (priceChanged) filter.listingPrice = existing.listingPrice;
+  const result = await Property.findOneAndUpdate(filter, update, {
+    new: true,
+    runValidators: true,
+  });
+
+  if (!result && priceChanged && !statusChanging) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      "This listing's price was just changed by someone else. Reload and try again.",
+    );
+  }
 
   if (!result && statusChanging) {
     throw new AppError(
