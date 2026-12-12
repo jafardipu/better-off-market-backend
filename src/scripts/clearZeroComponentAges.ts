@@ -18,6 +18,12 @@
 //   --before <ISO date>        cutoff (default WEB_CHANGE_AT): any other listing
 //                              with an age of 0 and updatedAt before it is
 //                              unset too.
+//   --created-before <ISO>     cutoff on the listing's CREATION time instead
+//                              (createdAt, else the _id time): every 0 on a
+//                              listing created before it is unset. Use it when
+//                              the client confirms no 0 on those listings is a
+//                              real "New" (2026-12-12: --created-before
+//                              2026-12-12T00:00:00Z). Replaces --before.
 //
 // Listings with an age of 0 and updatedAt at/after the cutoff that aren't named
 // are printed for review and never changed. Note that updatedAt also moves on
@@ -25,8 +31,8 @@
 // the review list just because someone viewed it after the change.
 //
 // Raw collection: includes soft-deleted listings and every status, and doesn't
-// touch updatedAt. Each write is conditional on updatedAt still being the value
-// read, so a listing edited meanwhile is skipped. Safe to re-run.
+// touch updatedAt. Each write unsets a field only while it is still 0, so a
+// listing given a real age meanwhile keeps it. Safe to re-run.
 import dns from 'dns';
 import mongoose from 'mongoose';
 import config from '../app/config';
@@ -62,10 +68,15 @@ const parseArgs = () => {
     for (const id of [...include, ...blank.keys()]) {
         if (!mongoose.isValidObjectId(id)) throw new Error(`"${id}" is not a valid id`);
     }
-    const beforeArg = argValues('--before')[0] ?? WEB_CHANGE_AT;
+    const createdArg = argValues('--created-before')[0];
+    if (createdArg && argValues('--before').length) {
+        throw new Error('Use either --before or --created-before, not both');
+    }
+    const flag = createdArg ? '--created-before' : '--before';
+    const beforeArg = createdArg ?? argValues('--before')[0] ?? WEB_CHANGE_AT;
     const before = new Date(beforeArg);
-    if (Number.isNaN(before.getTime())) throw new Error(`Bad --before "${beforeArg}"`);
-    return { include, blank, before };
+    if (Number.isNaN(before.getTime())) throw new Error(`Bad ${flag} "${beforeArg}"`);
+    return { include, blank, before, byCreated: Boolean(createdArg) };
 };
 
 const run = async () => {
@@ -73,14 +84,14 @@ const run = async () => {
         throw new Error('DATABASE_URL is not set in .env');
     }
     const DRY_RUN = process.argv.includes('--dry-run');
-    const { include, blank, before } = parseArgs();
+    const { include, blank, before, byCreated } = parseArgs();
 
     // A dry run only reads: no index builds, no writes.
     await mongoose.connect(config.database_url, DRY_RUN ? { autoIndex: false } : {});
     console.log(
         `MongoDB connected (${mongoose.connection.name})${DRY_RUN ? ' (dry run: nothing will be written)' : ''}`,
     );
-    console.log(`Cutoff: updatedAt before ${before.toISOString()}`);
+    console.log(`Cutoff: ${byCreated ? 'created' : 'updatedAt'} before ${before.toISOString()}`);
 
     const properties = Property.collection;
     const rows = await properties
@@ -110,7 +121,12 @@ const run = async () => {
     for (const row of rows) {
         const id = row._id.toString();
         const zeros = COMPONENT_AGE_FIELDS.filter(field => row[field] === 0);
-        const savedBefore = row.updatedAt instanceof Date && row.updatedAt < before;
+        // createdAt, else the creation time in the ObjectId.
+        const createdAt =
+            row.createdAt instanceof Date ? row.createdAt : (row._id as mongoose.Types.ObjectId).getTimestamp();
+        const savedBefore = byCreated
+            ? createdAt < before
+            : row.updatedAt instanceof Date && row.updatedAt < before;
         if (include.has(id)) {
             changes.push({ row, fields: zeros, why: '--include' });
         } else if (blank.has(id)) {
@@ -119,7 +135,11 @@ const run = async () => {
             if (fields.length) changes.push({ row, fields, why: '--blank (confirmed)' });
             if (rest.length) review.push({ row, fields: rest });
         } else if (savedBefore) {
-            changes.push({ row, fields: zeros, why: 'saved before the cutoff' });
+            changes.push({
+                row,
+                fields: zeros,
+                why: byCreated ? 'created before the cutoff' : 'saved before the cutoff',
+            });
         } else {
             review.push({ row, fields: zeros });
         }
@@ -140,7 +160,7 @@ const run = async () => {
     console.log('  per field: ' + COMPONENT_AGE_FIELDS.map(f => `${f} ${perField[f]}`).join(', '));
 
     console.log(
-        `\nReview, NOT changed (${review.length} listings): an age of 0 saved at/after the cutoff may be a real "New". ` +
+        `\nReview, NOT changed (${review.length} listings): an age of 0 on a listing ${byCreated ? 'created' : 'saved'} at/after the cutoff may be a real "New". ` +
             'Confirm with the client, then pass --blank <id>=<fields>.',
     );
     review.forEach(({ row, fields }) => console.log(`  ${describe(row)}\n      age 0: ${fields.join(', ')}`));
@@ -153,9 +173,8 @@ const run = async () => {
     const result = await properties.bulkWrite(
         changes.map(({ row, fields }) => ({
             updateOne: {
-                // Only if the listing wasn't written since it was read (so the
-                // fields are still 0).
-                filter: { _id: row._id, updatedAt: row.updatedAt },
+                // Only while every one of these fields is still 0.
+                filter: { _id: row._id, ...Object.fromEntries(fields.map(f => [f, 0])) },
                 update: { $unset: Object.fromEntries(fields.map(f => [f, ''])) },
             },
         })),
