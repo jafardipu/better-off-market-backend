@@ -21,6 +21,7 @@ import { contactRouter } from '../modules/contactUs/contactUs.route';
 import { propertyContractRoutes } from '../modules/propertyContract/propertyContract.route';
 // NEW FLOW: buyer activity tracking for admins
 import { buyerActivityRoutes } from '../modules/buyerActivity/buyerActivity.route';
+import { smsRoutes } from '../modules/sms/sms.route';
 
 const router = Router();
 const moduleRoutes = [
@@ -105,6 +106,11 @@ const moduleRoutes = [
   {
     path: '/buyer-activities',
     route: buyerActivityRoutes,
+  },
+  // Twilio incoming-message webhook (text alerts)
+  {
+    path: '/sms',
+    route: smsRoutes,
   },
 ];
 moduleRoutes.forEach(route => router.use(route.path, route.route));

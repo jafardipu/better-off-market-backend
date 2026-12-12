@@ -1,6 +1,7 @@
 
 import { model, Schema } from 'mongoose';
 import { IGetInTouch, IGetInTouchModel, } from './getInTouch.interface';
+import { US_PHONE_MESSAGE, US_PHONE_REGEX } from '../sms/sms.constants';
 
 const getInTouchSchema = new Schema<IGetInTouch>(
   {
@@ -14,6 +15,12 @@ const getInTouchSchema = new Schema<IGetInTouch>(
     // one lazily (ensureManageToken) the first time they need it. Hidden from
     // queries unless selected ('+manageToken'), so admin lists never show it.
     manageToken: { type: String, unique: true, sparse: true, index: true, select: false },
+    // Text alerts (modules/sms): US number in E.164, absent = email only.
+    // Indexed for STOP/START replies, which match on the phone.
+    phone: { type: String, trim: true, match: [US_PHONE_REGEX, US_PHONE_MESSAGE], index: true },
+    smsConsentAt: { type: Date },
+    smsConsentIp: { type: String },
+    smsOptedOutAt: { type: Date },
     // true = unsubscribed (hidden by the hooks below, never alerted).
     isDeleted: { type: 'boolean', default: false },
   },

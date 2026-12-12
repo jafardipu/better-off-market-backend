@@ -42,6 +42,21 @@ export default {
   // Sender name shown in recipients' inboxes.
   email_from_name: process.env.EMAIL_FROM_NAME || 'BetterOffMarket',
   socket_port: process.env.SOCKET_PORT,
+  // Text alerts to area subscribers (modules/sms). Off unless
+  // SMS_ALERTS_ENABLED=true AND all three Twilio values are set; while off,
+  // phones and consent are still saved but nothing is sent. Turn it on only
+  // after US carrier registration (A2P 10DLC) is approved.
+  twilio: {
+    account_sid: (process.env.TWILIO_ACCOUNT_SID ?? '').trim(),
+    auth_token: (process.env.TWILIO_AUTH_TOKEN ?? '').trim(),
+    messaging_service_sid: (process.env.TWILIO_MESSAGING_SERVICE_SID ?? '').trim(),
+    // Exact URL set as the Messaging Service's incoming-message webhook, e.g.
+    // https://api.example.com/api/v1/sms/inbound. Twilio signs this URL, so
+    // set it when the API runs behind a proxy (else it is rebuilt from the
+    // request).
+    webhook_url: (process.env.TWILIO_WEBHOOK_URL ?? '').trim(),
+  },
+  sms_alerts_enabled: /^(true|1|yes|on)$/i.test((process.env.SMS_ALERTS_ENABLED ?? '').trim()),
   stripe_secret: process.env.STRIPE_API_SECRET,
   stripe_key: process.env.STRIPE_API_KEY,
   aws,

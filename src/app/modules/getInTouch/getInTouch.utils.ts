@@ -1,8 +1,11 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import httpStatus from 'http-status';
 import path from 'path';
 import { Types } from 'mongoose';
 import config from '../../config';
+import AppError from '../../error/AppError';
+import { US_PHONE_MESSAGE, US_PHONE_REGEX } from '../sms/sms.constants';
 import { escapeHtml } from '../../utils/activityEmail';
 import { sendEmail } from '../../utils/mailSender';
 import GetInTouch from './getInTouch.models';
@@ -40,18 +43,59 @@ export const ensureManageToken = async (
     return String(stored?.manageToken ?? '');
 };
 
-// The public view of a subscription (never the token).
+// The public view of a subscription (never the token or consent details).
 export const toSubscriptionView = (subscription: {
     email?: string;
     firstName?: string;
     counties?: string[];
     propertyTypes?: string[];
+    phone?: string | null;
 }) => ({
     email: subscription.email ?? '',
     firstName: subscription.firstName ?? '',
     counties: subscription.counties ?? [],
     propertyTypes: subscription.propertyTypes ?? [],
+    phone: subscription.phone || null,
 });
+
+// The phone sent with a subscribe/manage request: undefined = not sent,
+// null = none (null or ""), else a valid E.164 US number (trimmed). The Zod
+// schema only checks the type, so the format is checked here (400 with the
+// form's message).
+export const readPhone = (raw: unknown): string | null | undefined => {
+    if (raw === undefined) return undefined;
+    if (raw === null) return null;
+    if (typeof raw !== 'string') throw new AppError(httpStatus.BAD_REQUEST, US_PHONE_MESSAGE);
+    const phone = raw.trim();
+    if (!phone) return null;
+    if (!US_PHONE_REGEX.test(phone)) throw new AppError(httpStatus.BAD_REQUEST, US_PHONE_MESSAGE);
+    return phone;
+};
+
+// Saves a phone with a fresh consent record (time + IP) and clears any
+// opt-out, but only when it is new for this active subscription: a different
+// number, no consent yet, or opted out. Conditional, so a double submit
+// writes (and texts the confirmation) once. true = saved now, so the caller
+// sends the confirmation text.
+export const saveSubscriberPhone = async (
+    id: Types.ObjectId | string,
+    phone: string,
+    ip: string,
+): Promise<boolean> => {
+    const result = await GetInTouch.updateOne(
+        {
+            _id: id,
+            isDeleted: false,
+            $or: [{ phone: { $ne: phone } }, { smsConsentAt: null }, { smsOptedOutAt: { $ne: null } }],
+        },
+        {
+            $set: { phone, smsConsentAt: new Date(), ...(ip ? { smsConsentIp: ip } : {}) },
+            $unset: { smsOptedOutAt: 1, ...(ip ? {} : { smsConsentIp: 1 }) },
+        },
+        { runValidators: true },
+    );
+    return result.modifiedCount === 1;
+};
 
 const confirmationTemplatePath = path.join(
     __dirname,

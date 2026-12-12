@@ -7,9 +7,13 @@ import {
   ensureManageToken,
   isManageTokenShaped,
   newManageToken,
+  readPhone,
+  saveSubscriberPhone,
   sendConfirmationEmail,
   toSubscriptionView,
 } from './getInTouch.utils';
+import { sendSmsConfirmation } from '../sms/sms.client';
+import { SMS_SUBSCRIPTION_FIELDS } from '../sms/sms.constants';
 
 // Trimmed, de-duplicated, empty entries dropped.
 const cleanList = (values: unknown): string[] =>
@@ -38,14 +42,27 @@ const cleanPreferences = (payload: Partial<IGetInTouch>): Preferences => {
   return { ...(firstName ? { firstName } : {}), counties, propertyTypes };
 };
 
+const EMAIL_COLLATION = { locale: 'en', strength: 2 };
+
 // Public "notify me about new listings" form. Subscribing again with the same
 // email (any letter case) updates that subscription's name, counties and
 // property types and reactivates it if it was unsubscribed, instead of failing.
 // The manage token is created once and kept on later updates. A confirmation
 // email goes out after every save; if it fails, the save still succeeds.
-const createGetInTouch = async (payload: IGetInTouch) => {
+// Text alerts: a phone that is new for the subscription is saved with a
+// consent record (time + IP) and gets the confirmation text; no phone (or
+// null/"") keeps the saved one. An unsubscribed email that subscribes again
+// starts without texts: its old phone consent ended with the unsubscribe.
+const createGetInTouch = async (payload: IGetInTouch, ip = '') => {
   const email = String(payload.email ?? '').trim().toLowerCase();
   const preferences = cleanPreferences(payload);
+  const phone = readPhone(payload.phone);
+
+  await GetInTouch.updateOne(
+    { email, isDeleted: true },
+    { $unset: SMS_SUBSCRIPTION_FIELDS },
+    { collation: EMAIL_COLLATION },
+  );
 
   const upsert = () =>
     GetInTouch.findOneAndUpdate(
@@ -60,7 +77,7 @@ const createGetInTouch = async (payload: IGetInTouch) => {
         runValidators: true,
         setDefaultsOnInsert: true,
         // Case-insensitive match, so older mixed-case rows are updated too.
-        collation: { locale: 'en', strength: 2 },
+        collation: EMAIL_COLLATION,
       },
     );
 
@@ -77,11 +94,16 @@ const createGetInTouch = async (payload: IGetInTouch) => {
     throw new AppError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to save your subscription');
   }
 
+  if (phone && (await saveSubscriberPhone(saved._id, phone, ip))) {
+    sendSmsConfirmation(phone);
+  }
+  const view = { ...toSubscriptionView(saved), phone: phone || saved.phone || null };
+
   // Rows from before tokens existed get one now.
   const manageToken = await ensureManageToken(saved._id, saved.manageToken);
-  sendConfirmationEmail({ ...toSubscriptionView(saved), manageToken });
+  sendConfirmationEmail({ ...view, manageToken });
 
-  return toSubscriptionView(saved);
+  return view;
 };
 
 // ---- Public manage link: the token is the credential ----
@@ -103,21 +125,35 @@ const findByManageToken = async (token: string) => {
 const getManagedSubscription = async (token: string) =>
   toSubscriptionView(await findByManageToken(token));
 
-const updateManagedSubscription = async (token: string, payload: Partial<IGetInTouch>) => {
+// phone: a new number is saved with a fresh consent record and gets the
+// confirmation text; null (or "") removes it with its consent fields (no more
+// texts); left out keeps it.
+const updateManagedSubscription = async (
+  token: string,
+  payload: Partial<IGetInTouch> & { phone?: string | null },
+  ip = '',
+) => {
   const preferences = cleanPreferences(payload);
+  const phone = readPhone(payload.phone);
   if (!isManageTokenShaped(token)) {
     throw new AppError(httpStatus.NOT_FOUND, INVALID_LINK);
   }
   // Conditional on still being active: an unsubscribe in another tab wins.
   const updated = await GetInTouch.findOneAndUpdate(
     { manageToken: token, isDeleted: false },
-    { $set: preferences },
+    phone === null ? { $set: preferences, $unset: SMS_SUBSCRIPTION_FIELDS } : { $set: preferences },
     { new: true, runValidators: true },
   );
   if (!updated) {
     throw new AppError(httpStatus.NOT_FOUND, INVALID_LINK);
   }
-  return toSubscriptionView(updated);
+  if (phone && (await saveSubscriberPhone(updated._id, phone, ip))) {
+    sendSmsConfirmation(phone);
+  }
+  return {
+    ...toSubscriptionView(updated),
+    phone: phone === undefined ? updated.phone || null : phone,
+  };
 };
 
 // Unsubscribe: marked inactive (never alerted, manage link then returns 404).

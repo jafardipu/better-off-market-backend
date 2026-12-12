@@ -3,10 +3,11 @@ import { Request, Response } from 'express';
 import catchAsync from '../../utils/catchAsync';
 import { getInTouchService } from './getInTouch.service';
 import sendResponse from '../../utils/sendResponse';
+import { clientIp } from '../../utils/clientIp';
 
 
 const createGetInTouch = catchAsync(async (req: Request, res: Response) => {
-  const result = await getInTouchService.createGetInTouch(req.body);
+  const result = await getInTouchService.createGetInTouch(req.body, clientIp(req));
   sendResponse(res, {
     statusCode: 201,
     success: true,
@@ -29,7 +30,7 @@ const getManagedSubscription = catchAsync(async (req: Request, res: Response) =>
 });
 
 const updateManagedSubscription = catchAsync(async (req: Request, res: Response) => {
-  const result = await getInTouchService.updateManagedSubscription(req.params.token, req.body);
+  const result = await getInTouchService.updateManagedSubscription(req.params.token, req.body, clientIp(req));
   sendResponse(res, {
     statusCode: 200,
     success: true,

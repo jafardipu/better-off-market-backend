@@ -9,6 +9,11 @@ import globalErrorHandler from './app/middleware/globalErrorhandler';
 import notFound from './app/middleware/notfound';
 import router from './app/routes';
 const app: Application = express();
+// The API runs behind a reverse proxy on the same machine: trust its
+// X-Forwarded-For/-Proto (req.ip, req.protocol) only when the request comes
+// from loopback, so a direct caller can't fake them. Used for the SMS consent
+// IP and the Twilio webhook signature URL.
+app.set('trust proxy', 'loopback');
 app.use(express.static('public'));
 app.use(express.json({ limit: '500mb' }));
 app.use(express.urlencoded({ limit: '500mb', extended: true }));
