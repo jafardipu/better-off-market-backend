@@ -10,7 +10,7 @@ const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
 // Loaded on first use, so a server whose sharp binary failed to install still
 // boots (texts then go out without the picture).
-type SharpFactory = typeof import('sharp');
+type SharpFactory = typeof import('sharp').default;
 let sharpFactory: SharpFactory | null = null;
 const loadSharp = async (): Promise<SharpFactory> => {
     if (!sharpFactory) sharpFactory = (await import('sharp')).default;
@@ -43,15 +43,16 @@ export const prepareMmsImage = async (propertyId: string, photoUrl: string): Pro
             return photoUrl;
         }
 
-        let resized: Buffer | null = null;
+        let resized: Buffer | undefined;
         for (const quality of [80, 65, 50, 35]) {
-            resized = await sharp(original, { failOn: 'none' })
+            const output = await sharp(original, { failOn: 'none' })
                 .autoOrient()
                 .resize({ width: MMS_WIDTH, withoutEnlargement: true })
                 .flatten({ background: '#ffffff' })
                 .jpeg({ quality, mozjpeg: true })
                 .toBuffer();
-            if (resized.length <= MMS_TARGET_BYTES) break;
+            resized = output;
+            if (output.length <= MMS_TARGET_BYTES) break;
         }
         if (!resized) return null;
 
