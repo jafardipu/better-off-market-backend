@@ -1,6 +1,6 @@
 import { PAGE_KEYS, PAGE_LABELS, PageKey } from './pageView.constants';
 import { PageView } from './pageView.models';
-import { pageViewDate } from './pageView.utils';
+import { pageViewDate, readPageViewRange } from './pageView.utils';
 
 const recordPageView = async (page: PageKey) => {
   const date = pageViewDate();
@@ -17,10 +17,23 @@ const recordPageView = async (page: PageKey) => {
   }
 };
 
-// All-time visits per page: every page in display order, 0 when never visited.
-const getPageViewTotals = async () => {
+// Visits per page: every page in display order, 0 when not visited. All time,
+// or only the days from..to (both included) when a range is sent.
+const getPageViewTotals = async (query: Record<string, unknown> = {}) => {
+  const range = readPageViewRange(query);
+  // The range limits only the sum, never the rows ($match): countingSince is
+  // the first day ever counted, whatever the filter.
+  const count = range
+    ? {
+        $cond: [
+          { $and: [{ $gte: ['$date', range.from] }, { $lte: ['$date', range.to] }] },
+          '$count',
+          0,
+        ],
+      }
+    : '$count';
   const rows = await PageView.aggregate<{ _id: PageKey; count: number; since: string }>([
-    { $group: { _id: '$page', count: { $sum: '$count' }, since: { $min: '$date' } } },
+    { $group: { _id: '$page', count: { $sum: count }, since: { $min: '$date' } } },
   ]);
   const counts = new Map(rows.map(row => [row._id, row.count]));
   const pages = PAGE_KEYS.map(key => ({
@@ -33,6 +46,10 @@ const getPageViewTotals = async () => {
     total: pages.reduce((sum, page) => sum + page.count, 0),
     // "YYYY-MM-DD" sorts as text.
     countingSince: rows.map(row => row.since).sort()[0] ?? null,
+    // The filter applied, null = all time. Always sent: the dashboard reads
+    // them to confirm the filter worked.
+    from: range?.from ?? null,
+    to: range?.to ?? null,
     pages,
   };
 };

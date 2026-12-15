@@ -142,7 +142,9 @@ Further details:
 
 ### Website page visits (`modules/pageView`)
 - `POST /page-views` `{ page }` (public, always 204 for a valid key) adds 1 to the counter for that page and day (`PageView`: unique `{ page, date }`, date in America/New_York). Bots are skipped by user agent. Never store IPs, user ids or URLs: the website sends only the key because some paths hold private tokens. Unrelated to `PropertyView`/`totalViews` (views of one listing).
-- `GET /dashboard/page-views` (admin roles) returns `{ total, countingSince, pages }`, always every page in `PAGE_LABELS` order.
+- `GET /dashboard/page-views` (admin roles) returns `{ total, countingSince, from, to, pages }`, always every page in `PAGE_LABELS` order (0 when not visited).
+  - **Date filter:** optional `from` + `to` (`YYYY-MM-DD`, both days included), days in America/New_York compared with `PageView.date` as text; never convert them to `Date`/UTC. `readPageViewRange` (`pageView.utils.ts`) returns 400 when only one is sent, when one isn't a real date (empty and non-string values too), or when `from` is after `to`. Future days and days before counting started count 0.
+  - `from`/`to` are always in the response (`null` = all time): the dashboard uses them to confirm the filter was applied. `countingSince` is the first day ever counted, whatever the filter, so never `$match` on `date` before the `$group`.
 - **New page key:** add it to `PAGE_LABELS` (`pageView.constants.ts`) and deploy before the website (`src/lib/analytics/pageView.ts`) sends it; unknown keys get 400 and those visits are lost.
 
 ### Admin user counts

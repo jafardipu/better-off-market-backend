@@ -16,7 +16,10 @@ const getAdminProfileAnalytics = catchAsync(async (req: Request, res: Response) 
 });
 
 const getPageViews = catchAsync(async (req: Request, res: Response) => {
-    const result = await pageViewService.getPageViewTotals();
+    const result = await pageViewService.getPageViewTotals({
+        from: req.query.from,
+        to: req.query.to,
+    });
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
