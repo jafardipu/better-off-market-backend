@@ -2,12 +2,14 @@ import crypto from 'crypto';
 import fs from 'fs';
 import httpStatus from 'http-status';
 import path from 'path';
-import { Types } from 'mongoose';
+import { FilterQuery, Types } from 'mongoose';
 import config from '../../config';
 import AppError from '../../error/AppError';
 import { US_PHONE_MESSAGE, US_PHONE_REGEX } from '../sms/sms.constants';
 import { escapeHtml } from '../../utils/activityEmail';
 import { sendEmail } from '../../utils/mailSender';
+import { SUBSCRIBER_SEARCHABLE_FIELDS } from './getInTouch.constants';
+import { IGetInTouch } from './getInTouch.interface';
 import GetInTouch from './getInTouch.models';
 
 const DEFAULT_SITE_URL = 'https://betteroffmarket.com';
@@ -57,6 +59,38 @@ export const toSubscriptionView = (subscription: {
     propertyTypes: subscription.propertyTypes ?? [],
     phone: subscription.phone || null,
 });
+
+// One row of the admin subscriber list: everything the subscriber entered plus
+// their status. Built field by field, so the manage token and the consent IP
+// can never reach the dashboard.
+export const toSubscriberRow = (
+    subscriber: IGetInTouch & { _id: Types.ObjectId; createdAt?: Date; updatedAt?: Date },
+) => ({
+    _id: subscriber._id,
+    ...toSubscriptionView(subscriber),
+    status: subscriber.isDeleted ? 'unsubscribed' : 'active',
+    // none = no phone; stopped = replied STOP to a text; on = opted in.
+    textAlerts: !subscriber.phone ? 'none' : subscriber.smsOptedOutAt ? 'stopped' : 'on',
+    createdAt: subscriber.createdAt ?? null,
+    updatedAt: subscriber.updatedAt ?? null,
+});
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Admin search. Phones are stored as "+15135551234", so a term that looks like
+// a phone ("(513) 555-1234") is matched on its digits.
+export const subscriberSearchFilter = (searchTerm: string): FilterQuery<IGetInTouch> => {
+    if (!searchTerm) return {};
+    const regex = new RegExp(escapeRegex(searchTerm), 'i');
+    const digits = searchTerm.replace(/\D/g, '');
+    const looksLikePhone = digits.length >= 3 && /^[\d\s()+.-]+$/.test(searchTerm);
+    return {
+        $or: [
+            ...SUBSCRIBER_SEARCHABLE_FIELDS.map((field) => ({ [field]: regex })),
+            ...(looksLikePhone ? [{ phone: new RegExp(digits) }] : []),
+        ],
+    };
+};
 
 // The phone sent with a subscribe/manage request: undefined = not sent,
 // null = none (null or ""), else a valid E.164 US number (trimmed). The Zod

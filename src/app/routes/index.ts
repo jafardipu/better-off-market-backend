@@ -22,6 +22,7 @@ import { propertyContractRoutes } from '../modules/propertyContract/propertyCont
 // NEW FLOW: buyer activity tracking for admins
 import { buyerActivityRoutes } from '../modules/buyerActivity/buyerActivity.route';
 import { smsRoutes } from '../modules/sms/sms.route';
+import { pageViewRoutes } from '../modules/pageView/pageView.route';
 
 const router = Router();
 const moduleRoutes = [
@@ -111,6 +112,11 @@ const moduleRoutes = [
   {
     path: '/sms',
     route: smsRoutes,
+  },
+  // Website page-visit counts
+  {
+    path: '/page-views',
+    route: pageViewRoutes,
   },
 ];
 moduleRoutes.forEach(route => router.use(route.path, route.route));

@@ -29,8 +29,13 @@ const getInTouchSchema = new Schema<IGetInTouch>(
   }
 );
 
+// Unsubscribed rows are hidden unless a find() opts out (admin list only):
+//   GetInTouch.find(...).setOptions({ includeDeleted: true })
+// The option is removed before the query runs, so it never reaches MongoDB.
 getInTouchSchema.pre('find', function (next) {
-  this.where({ isDeleted: false });
+  const options = this.getOptions() as Record<string, unknown>;
+  if (options.includeDeleted) delete options.includeDeleted;
+  else this.where({ isDeleted: false });
   next();
 });
 

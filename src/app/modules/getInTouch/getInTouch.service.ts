@@ -1,8 +1,14 @@
 import httpStatus from 'http-status';
+import { FilterQuery } from 'mongoose';
 import { IGetInTouch } from './getInTouch.interface';
 import GetInTouch from './getInTouch.models';
 import AppError from '../../error/AppError';
-import QueryBuilder from '../../class/builder/QueryBuilder';
+import {
+  SUBSCRIBER_DEFAULT_LIMIT,
+  SUBSCRIBER_MAX_LIMIT,
+  SUBSCRIBER_SORT_FIELDS,
+  SUBSCRIBER_STATUS_FILTERS,
+} from './getInTouch.constants';
 import {
   ensureManageToken,
   isManageTokenShaped,
@@ -10,6 +16,8 @@ import {
   readPhone,
   saveSubscriberPhone,
   sendConfirmationEmail,
+  subscriberSearchFilter,
+  toSubscriberRow,
   toSubscriptionView,
 } from './getInTouch.utils';
 import { sendSmsConfirmation } from '../sms/sms.client';
@@ -173,21 +181,66 @@ const unsubscribeManagedSubscription = async (token: string) => {
   return toSubscriptionView(updated);
 };
 
-const getAllGetInTouch = async (query: Record<string, any>) => {
-  query["isDeleted"] = false;
-  const getInTouchModel = new QueryBuilder(GetInTouch.find(), query)
-    .search([])
-    .filter()
-    .paginate()
-    .sort()
-    .fields();
+// ---- Admin dashboard ----
 
-  const data = await getInTouchModel.modelQuery;
-  const meta = await getInTouchModel.countTotal();
+const queryString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const toPositiveInt = (value: unknown, fallback: number) => {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+// Who subscribed, with everything they entered, plus how many there are.
+// statusCounts are always the totals, whatever the search or status filter;
+// meta.total is the number of rows matching both.
+const getAllGetInTouch = async (query: Record<string, unknown>) => {
+  const page = toPositiveInt(query.page, 1);
+  const limit = Math.min(toPositiveInt(query.limit, SUBSCRIBER_DEFAULT_LIMIT), SUBSCRIBER_MAX_LIMIT);
+  const status = queryString(query.status) || 'active';
+  const sortBy = queryString(query.sortBy) || 'createdAt';
+  const sortOrder = (queryString(query.sortOrder) || 'desc').toLowerCase();
+
+  if (!Object.keys(SUBSCRIBER_STATUS_FILTERS).includes(status)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `status must be one of: ${Object.keys(SUBSCRIBER_STATUS_FILTERS).join(', ')}`,
+    );
+  }
+  if (!SUBSCRIBER_SORT_FIELDS.includes(sortBy)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `sortBy must be one of: ${SUBSCRIBER_SORT_FIELDS.join(', ')}`,
+    );
+  }
+  if (sortOrder !== 'asc' && sortOrder !== 'desc') {
+    throw new AppError(httpStatus.BAD_REQUEST, 'sortOrder must be asc or desc');
+  }
+
+  const direction = sortOrder === 'asc' ? 1 : -1;
+  const filter: FilterQuery<IGetInTouch> = {
+    ...SUBSCRIBER_STATUS_FILTERS[status],
+    ...subscriberSearchFilter(queryString(query.searchTerm)),
+  };
+
+  const [rows, total, active, unsubscribed] = await Promise.all([
+    GetInTouch.find(filter)
+      .setOptions({ includeDeleted: true })
+      // _id as a tie-breaker keeps pagination stable.
+      .sort({ [sortBy]: direction, _id: direction })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    GetInTouch.countDocuments(filter),
+    GetInTouch.countDocuments(SUBSCRIBER_STATUS_FILTERS.active),
+    GetInTouch.countDocuments(SUBSCRIBER_STATUS_FILTERS.unsubscribed),
+  ]);
 
   return {
-    data,
-    meta,
+    data: {
+      subscribers: rows.map(toSubscriberRow),
+      statusCounts: { all: active + unsubscribed, active, unsubscribed },
+    },
+    meta: { page, limit, total, totalPage: Math.ceil(total / limit) },
   };
 };
 

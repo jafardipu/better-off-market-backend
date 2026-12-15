@@ -11,4 +11,11 @@ router.get(
     dashboardController.getAdminProfileAnalytics,
 );
 
+// Website visits per page (modules/pageView).
+router.get(
+    '/page-views',
+    auth(USER_ROLE.admin, USER_ROLE.sub_admin, USER_ROLE.super_admin),
+    dashboardController.getPageViews,
+);
+
 export const dashboardRoutes = router;

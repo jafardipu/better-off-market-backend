@@ -55,8 +55,9 @@ const getAllGetInTouch = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, {
     statusCode: 200,
     success: true,
-    message: 'All getInTouch fetched successfully',
-    data: result,
+    message: 'Subscribers fetched successfully',
+    data: result.data,
+    meta: result.meta,
   });
 
 });

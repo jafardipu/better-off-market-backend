@@ -21,8 +21,8 @@ router.patch(
 );
 router.delete('/manage/:token', getInTouchController.unsubscribeManagedSubscription);
 
-// Admin only: these expose or change every subscriber's email. Neither the
-// website nor the dashboard calls them today.
+// Admin only: these expose or change every subscriber's details. GET / is the
+// dashboard's Subscribers page; nothing calls the /:id routes today.
 router.patch('/:id', auth(...adminRoles), getInTouchController.updateGetInTouch);
 router.delete('/:id', auth(...adminRoles), getInTouchController.deleteGetInTouch);
 router.get('/:id', auth(...adminRoles), getInTouchController.getGetInTouchById);
