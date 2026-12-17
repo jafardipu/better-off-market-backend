@@ -2,6 +2,14 @@ import dotenv from 'dotenv';
 import path from 'path';
 dotenv.config({ path: path.join((process.cwd(), '.env')) });
 
+// Live admin dashboard, used when ADMIN_DASHBOARD_URL is missing or isn't a
+// full http(s) URL, so the buttons in admin emails always open a real page.
+const DEFAULT_ADMIN_DASHBOARD_URL = 'https://admin.betteroffmarket.com';
+const adminDashboardUrl = (process.env.ADMIN_DASHBOARD_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+const isAdminDashboardUrlValid = /^https?:\/\/[^\s/]/i.test(adminDashboardUrl);
+
 const aws = {
   accessKeyId: process.env.S3_BUCKET_ACCESS_KEY,
   secretAccessKey: process.env.S3_BUCKET_SECRET_ACCESS_KEY,
@@ -24,11 +32,12 @@ export default {
   server_url: process.env.SERVER_URL,
   client_Url: process.env.CLIENT_URL,
   // Base URL of the admin dashboard for links in admin emails, without a
-  // trailing slash. No fallback: admin links must never point to the user
-  // website (CLIENT_URL). server.ts warns at startup when it is missing.
-  admin_dashboard_url: (process.env.ADMIN_DASHBOARD_URL ?? '')
-    .trim()
-    .replace(/\/+$/, ''),
+  // trailing slash. Never falls back to the user website (CLIENT_URL).
+  // server.ts logs it at startup and warns when the default is used.
+  admin_dashboard_url: isAdminDashboardUrlValid
+    ? adminDashboardUrl
+    : DEFAULT_ADMIN_DASHBOARD_URL,
+  is_default_admin_dashboard_url: !isAdminDashboardUrlValid,
   bcrypt_salt_rounds: process.env.BCRYPT_SALT_ROUNDS,
   jwt_access_secret: process.env.JWT_ACCESS_SECRET,
   jwt_refresh_secret: process.env.JWT_REFRESH_SECRET,

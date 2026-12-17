@@ -10,10 +10,13 @@ import { defaultTask } from './app/utils/defaultTask';
 import dns from 'dns';
 dns.setServers(['8.8.8.8', '1.1.1.1']);
 
-if (!config.admin_dashboard_url) {
+console.log(
+  colors.cyan.bold(`🔗 Admin email links open: ${config.admin_dashboard_url}`),
+);
+if (config.is_default_admin_dashboard_url) {
   console.warn(
     colors.red.bold(
-      '⚠️  ADMIN_DASHBOARD_URL is not set: buttons in admin emails ("View Property Contracts", "Review Listing") will not open the admin dashboard. Set it in .env to the dashboard base URL.',
+      `⚠️  ADMIN_DASHBOARD_URL is missing or doesn't start with http:// or https://, so the buttons in admin emails ("View Property Contracts", "Review Listing") use the default ${config.admin_dashboard_url}. Set it in .env.`,
     ),
   );
 }

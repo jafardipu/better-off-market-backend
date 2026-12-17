@@ -1,5 +1,5 @@
 
-import { Types } from 'mongoose';
+import { PipelineStage, Types } from 'mongoose';
 import { Offer } from '../modules/offer/offer.models';
 import { STATUS } from '../modules/properties/properties.constants';
 import { Property } from '../modules/properties/properties.models';
@@ -10,8 +10,46 @@ import Favorite from '../modules/favorite/favorite.models';
 import { buildPropertyLabel } from '../modules/user/user.utils';
 import { OFFER_STATUS } from '../modules/offer/offer.constants';
 
+type TTopListing = {
+    _id: Types.ObjectId;
+    count: number;
+    property: Parameters<typeof buildPropertyLabel>[0];
+};
 
+// Top 5 listings by number of views/saves. Deleted listings (soft-deleted, or
+// gone from the database) are dropped BEFORE $limit, so the next listing takes
+// their place.
+const topListingStages: PipelineStage[] = [
+    { $group: { _id: '$property', count: { $sum: 1 } } },
+    {
+        $lookup: {
+            from: Property.collection.collectionName,
+            localField: '_id',
+            foreignField: '_id',
+            as: 'property',
+        },
+    },
+    { $unwind: '$property' },
+    { $match: { 'property.isDeleted': { $ne: true } } },
+    // _id keeps the order stable when counts are equal.
+    { $sort: { count: -1, _id: 1 } },
+    { $limit: 5 },
+    {
+        $project: {
+            count: 1,
+            'property.propertyType': 1,
+            'property.streetAddress': 1,
+            'property.city': 1,
+            'property.state': 1,
+        },
+    },
+];
 
+const toTopListing = ({ _id, count, property }: TTopListing) => ({
+    propertyId: _id.toString(),
+    label: buildPropertyLabel(property),
+    count,
+});
 
 const getAdminProfileAnalytics = async () => {
     const [
@@ -37,54 +75,19 @@ const getAdminProfileAnalytics = async () => {
         Offer.countDocuments({
             isDeleted: false,
         }),
-        PropertyView.aggregate([
-            { $group: { _id: '$property', count: { $sum: 1 } } },
-            { $sort: { count: -1 } },
-            { $limit: 5 },
-        ]) as Promise<{ _id: Types.ObjectId; count: number }[]>,
-        Favorite.aggregate([
+        PropertyView.aggregate<TTopListing>(topListingStages),
+        Favorite.aggregate<TTopListing>([
             { $match: { isDeleted: false } },
-            { $group: { _id: '$property', count: { $sum: 1 } } },
-            { $sort: { count: -1 } },
-            { $limit: 5 },
-        ]) as Promise<{ _id: Types.ObjectId; count: number }[]>,
+            ...topListingStages,
+        ]),
         Offer.aggregate([
             { $match: { isDeleted: false } },
             { $group: { _id: '$status', count: { $sum: 1 } } },
         ]) as Promise<{ _id: string; count: number }[]>,
     ]);
 
-    // resolve property labels for both top-5 lists in parallel too
-    const viewedPropertyIds = topViewedAgg.map((v) => v._id);
-    const savedPropertyIds = topSavedAgg.map((s) => s._id);
-
-    const [viewedProperties, savedProperties] = await Promise.all([
-        Property.find({ _id: { $in: viewedPropertyIds } }).select(
-            'propertyType streetAddress city state specifications',
-        ),
-        Property.find({ _id: { $in: savedPropertyIds } }).select(
-            'propertyType streetAddress city state specifications',
-        ),
-    ]);
-
-    const viewedPropertyMap = new Map(
-        viewedProperties.map((p) => [p._id.toString(), buildPropertyLabel(p)]),
-    );
-    const savedPropertyMap = new Map(
-        savedProperties.map((p) => [p._id.toString(), buildPropertyLabel(p)]),
-    );
-
-    const topViewedProperties = topViewedAgg.map((v) => ({
-        propertyId: v._id.toString(),
-        label: viewedPropertyMap.get(v._id.toString()) || 'Unknown listing',
-        count: v.count,
-    }));
-
-    const topSavedProperties = topSavedAgg.map((s) => ({
-        propertyId: s._id.toString(),
-        label: savedPropertyMap.get(s._id.toString()) || 'Unknown listing',
-        count: s.count,
-    }));
+    const topViewedProperties = topViewedAgg.map(toTopListing);
+    const topSavedProperties = topSavedAgg.map(toTopListing);
 
     // Offer Conversion — accepted / pending / rejected / withdrawn
     const offerCountMap = new Map(offerStatusAgg.map((o) => [o._id, o.count]));

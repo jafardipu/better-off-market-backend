@@ -36,7 +36,7 @@ Backend for BetterOffMarket, a real-estate marketplace. Sellers list properties,
 ## Runtime requirements
 
 - **`.env` at the repo root** (keys listed in `.env.example`). All env access goes through `src/app/config/index.ts`.
-  - `ADMIN_DASHBOARD_URL` is the base URL for links in emails to admins (`/property-contracts?contractId=…`, `/listings/:id`). Config trims its trailing slash and has **no fallback**; `server.ts` warns at startup when it's missing. Admin emails must never link with `CLIENT_URL` (the user website); buyer and seller emails do.
+  - `ADMIN_DASHBOARD_URL` is the base URL for links in emails to admins (`/property-contracts?contractId=…`, `/listings/:id`). Config trims its trailing slash and uses the live dashboard, `https://admin.betteroffmarket.com`, when it's missing or doesn't start with `http://`/`https://`. `server.ts` logs the URL in use at startup and warns when it's the default, so set it locally to test against a local dashboard. Admin emails must never link with `CLIENT_URL` (the user website); buyer and seller emails do.
 - **`src/app/firebase/firebase.json`** (gitignored). `src/app/utils/firebase.ts` initializes firebase-admin when imported, so the server crashes at boot if this file is missing.
 - **MongoDB with transaction support** (a replica set or Atlas). `acceptOffer` and FAQ reorder use sessions.
 - **Start from the repo root.** The PDF templates (`offer_agreement.pdf`, `ohio_property_agreement.pdf`, `kentuncky_property_agreement.pdf`) are loaded via `process.cwd()`.
@@ -149,6 +149,9 @@ Further details:
 
 ### Admin user counts
 Every "users" figure for the admin dashboard counts only `role: user`, not deleted: `GET /users` (base filter; a `role` query param is ignored), `GET /stats/about-page` `registeredUsers` (the dashboard home tile), `GET /stats/user-overview` and `GET /dashboard/analytics` `totalUsers`. Admin roles are never users.
+
+### Admin top viewed/saved listings
+`topViewedProperties` and `topSavedProperties` in `GET /dashboard/analytics` (`topListingStages` in `dashboard.service.ts`) exclude deleted listings **before** the `$limit: 5`, so the next listing takes a deleted one's place. Don't filter after the limit, or the lists come up short. The `PropertyView` and `Favorite` records of deleted listings are kept.
 
 ### Frontend coupling
 `BASIC_INFO_CONFIG` in `properties.constants.ts` mirrors a frontend config and must be kept in sync with it.

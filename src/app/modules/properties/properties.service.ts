@@ -194,7 +194,10 @@ const getAllPropertiesForWeb = async (query: PropertySearchQuery) => {
   const propertyTypes = toArray(query.propertyType);
   const statuses = toArray(query.status) || [STATUS.active, STATUS.under_contact];
 
+  // isDeleted is named because countDocuments isn't covered by the soft-delete
+  // hooks: without it meta.total counts deleted listings the list hides.
   const matchStage: Record<string, unknown> = {
+    isDeleted: false,
     status: { $in: statuses },
   };
 
